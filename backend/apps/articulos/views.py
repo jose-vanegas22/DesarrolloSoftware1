@@ -21,7 +21,7 @@ from .serializers import (
 )
 from .services import registrar_revision
 from django.shortcuts import get_object_or_404
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 
 
@@ -181,6 +181,11 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
     @action(detail=True, methods=['get', 'post'], url_path='revisores')
     def revisores(self, request, pk=None):
         articulo = self.get_object()
+
+        # Quien es autor o coautor no puede ver ni elegir a sus propios jurados
+        correos_autores = {autor.correo.lower() for autor in articulo.autores.all()}
+        if request.user.id == articulo.autor_responsable_id or request.user.correo.lower() in correos_autores:
+            raise PermissionDenied('No puedes ver ni asignar los revisores de un artículo del que eres autor o coautor.')
 
         if request.method == 'POST':
             contexto = {**self.get_serializer_context(), 'articulo': articulo}

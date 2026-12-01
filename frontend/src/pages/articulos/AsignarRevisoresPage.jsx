@@ -44,7 +44,9 @@ export default function AsignarRevisoresPage() {
 
         getRevisores(id)
             .then(({ data }) => setSeleccionados(data.map((asignacion) => asignacion.revisor)))
-            .catch(() => { });
+            .catch((err) => {
+                if (err.response?.status === 403) setError(err.response.data.detail);
+            });
     }, [id]);
 
     const handleMarcar = (usuarioId) => {
