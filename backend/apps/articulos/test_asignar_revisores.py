@@ -326,3 +326,28 @@ class AsignarRevisoresTests(APITestCase):
         respuesta = self.client.get(f'/api/articulos/{self.articulo.id}/revisores/')
 
         self.assertEqual(respuesta.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_comite_autor_no_puede_asignar_revisores_a_su_articulo(self):
+        self.iniciar_sesion(self.autor, 'comite')
+
+        respuesta = self.asignar([self.comite_1, self.comite_2, self.comite_3])
+
+        self.assertEqual(respuesta.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(AsignacionRevision.objects.filter(articulo=self.articulo).count(), 0)
+
+    def test_comite_coautor_no_puede_asignar_revisores_al_articulo(self):
+        self.iniciar_sesion(self.coautor, 'comite')
+
+        respuesta = self.asignar([self.comite_1, self.comite_2, self.comite_3])
+
+        self.assertEqual(respuesta.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(AsignacionRevision.objects.filter(articulo=self.articulo).count(), 0)
+
+    def test_comite_autor_no_puede_consultar_los_revisores_de_su_articulo(self):
+        self.iniciar_sesion(self.comite_1, 'comite')
+        self.asignar([self.comite_1, self.comite_2, self.comite_3])
+        self.iniciar_sesion(self.autor, 'comite')
+
+        respuesta = self.client.get(f'/api/articulos/{self.articulo.id}/revisores/')
+
+        self.assertEqual(respuesta.status_code, status.HTTP_403_FORBIDDEN)
