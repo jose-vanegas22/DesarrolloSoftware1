@@ -8,6 +8,7 @@ import SeleccionarRolPage from "./pages/seleccionar-rol/SeleccionarRolPage";
 import UsuariosPage from "./pages/usuarios/UsuariosPage";
 import ConferenciasPage from "./pages/conferencias/ConferenciasPage";
 import SalasPage from "./pages/salas/SalasPage";
+import SesionesPage from "./pages/agenda/SesionesPage";
 import PostularArticuloPage from "./pages/articulos/PostularArticuloPage";
 import ArticulosPage from "./pages/articulos/ArticulosPage";
 import ArticuloDetallePage from "./pages/articulos/ArticuloDetallePage";
@@ -55,6 +56,14 @@ export default function App() {
             element={
               <RutaProtegida roles={["administrador", "comite"]}>
                 <SalasPage />
+              </RutaProtegida>
+            }
+          />
+          <Route
+            path="/conferencias/:id/sesiones"
+            element={
+              <RutaProtegida roles={["administrador", "comite"]}>
+                <SesionesPage />
               </RutaProtegida>
             }
           />

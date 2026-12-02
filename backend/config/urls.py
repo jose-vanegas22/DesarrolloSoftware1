@@ -12,6 +12,7 @@ urlpatterns = [
     path('api/', include('apps.eventos.urls')),
     path('api/', include('apps.articulos.urls')),
     path('api/', include('apps.salas.urls')),
+    path('api/', include('apps.agenda.urls')),
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'), # Genera la descripcion de la API en formaro OpenApi
     path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'), # Es la pagina swagger que se abre en el navegador
 ]
