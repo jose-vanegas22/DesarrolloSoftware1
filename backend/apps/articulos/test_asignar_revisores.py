@@ -9,6 +9,11 @@ from apps.eventos.models import Evento, FechaLimite
 from apps.usuarios.models import Usuario
 from .models import Articulo, AsignacionRevision, Autor, Revision
 
+from smtplib import SMTPException
+from unittest.mock import patch
+from django.core import mail
+
+
 
 # HU-16 (SCRUM-27): asignar tres revisores a un articulo despues de cerrar la postulacion.
 class AsignarRevisoresTests(APITestCase):
@@ -351,3 +356,52 @@ class AsignarRevisoresTests(APITestCase):
         respuesta = self.client.get(f'/api/articulos/{self.articulo.id}/revisores/')
 
         self.assertEqual(respuesta.status_code, status.HTTP_403_FORBIDDEN)
+
+    # ---- Correo de asignacion (HU-76) ----
+
+    def test_envia_un_correo_a_cada_revisor_asignado(self):
+        self.iniciar_sesion(self.comite_1, 'comite')
+
+        self.asignar([self.comite_1, self.comite_2, self.comite_3])
+
+        self.assertEqual(len(mail.outbox), 3)
+        self.assertEqual(
+            {correo.to[0] for correo in mail.outbox},
+            {self.comite_1.correo, self.comite_2.correo, self.comite_3.correo},
+        )
+        cuerpo = mail.outbox[0].body
+        self.assertIn(self.articulo.titulo, cuerpo)
+        self.assertIn(self.articulo.get_linea_tematica_display(), cuerpo)
+        self.assertIn(self.evento.nombre, cuerpo)
+        self.assertIn('Fecha límite de revisión', cuerpo)
+
+    def test_el_correo_no_revela_a_los_otros_revisores(self):
+        self.iniciar_sesion(self.comite_1, 'comite')
+        revisores = [self.comite_1, self.comite_2, self.comite_3]
+
+        self.asignar(revisores)
+
+        for correo in mail.outbox:
+            self.assertEqual(len(correo.to), 1)
+            for otro in revisores:
+                if otro.correo != correo.to[0]:
+                    self.assertNotIn(otro.correo, correo.body)
+                    self.assertNotIn(otro.apellidos, correo.body)
+
+    def test_al_cambiar_un_revisor_solo_avisa_al_nuevo(self):
+        self.iniciar_sesion(self.comite_1, 'comite')
+        self.asignar([self.comite_1, self.comite_2, self.comite_3])
+        mail.outbox.clear()
+
+        self.asignar([self.comite_1, self.comite_2, self.comite_otra_linea])
+
+        self.assertEqual([correo.to[0] for correo in mail.outbox], [self.comite_otra_linea.correo])
+
+    def test_la_asignacion_queda_registrada_si_falla_el_correo(self):
+        self.iniciar_sesion(self.comite_1, 'comite')
+
+        with patch('apps.articulos.services.send_mail', side_effect=SMTPException):
+            respuesta = self.asignar([self.comite_1, self.comite_2, self.comite_3])
+
+        self.assertEqual(respuesta.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(AsignacionRevision.objects.filter(articulo=self.articulo).count(), 3)

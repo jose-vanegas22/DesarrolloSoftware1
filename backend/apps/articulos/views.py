@@ -19,7 +19,7 @@ from .serializers import (
     VersionArticuloSerializer,
     RevisionSerializer,
 )
-from .services import registrar_revision
+from .services import enviar_correo_asignacion, registrar_revision
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -237,13 +237,18 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
                     articulo.asignaciones_revision.exclude(revisor_id__in=ids).delete()
                 except ProtectedError:
                     raise ValidationError({'detail': 'No se puede quitar un revisor que ya evaluo el articulo.'})
+                nuevas = []
                 for revisor in revisores:
                     if revisor.id not in actuales:
-                        AsignacionRevision.objects.create(articulo=articulo, revisor=revisor)
+                        nuevas.append(AsignacionRevision.objects.create(articulo=articulo, revisor=revisor))
                         
                 if articulo.estado == Articulo.Estado.POSTULADO:  # Con los tres revisores asignados empieza la revision
                     articulo.estado = Articulo.Estado.EN_REVISION
                     articulo.save(update_fields=['estado', 'actualizado'])
+
+            # Se avisa solo a los revisores nuevos, cuando la asignacion ya quedo guardada
+            for asignacion in nuevas:
+                enviar_correo_asignacion(asignacion)
 
             asignaciones = articulo.asignaciones_revision.select_related('revisor').order_by('creado', 'id')
             return Response(AsignacionRevisionSerializer(asignaciones, many=True).data, status=status.HTTP_201_CREATED)
