@@ -143,3 +143,46 @@ def enviar_correo_decision(articulo):
         send_mail(f'Decisión sobre tu artículo "{articulo.titulo}"', mensaje, None, sorted(correos))
     except (SMTPException, OSError):
         logger.exception('No se pudo enviar el correo de decisión del artículo %s', articulo.pk)
+
+
+
+# HU-28: resumen para el dashboard del autor. Solo usa los articulos del usuario que inicio sesion.
+def resumen_autor(usuario):
+    articulos = (
+        Articulo.objects.filter(autor_responsable=usuario, activo=True)
+        .select_related('evento')
+        .prefetch_related('evento__fechas_limite', 'versiones')
+    )
+    ahora = timezone.now()
+
+    totales = {estado: 0 for estado in Articulo.Estado.values}  # Todos los estados, aunque esten en cero
+    pendientes = []
+    for articulo in articulos:
+        totales[articulo.estado] += 1
+
+        tipos = {version.tipo for version in articulo.versiones.all()}
+        if articulo.estado == Articulo.Estado.POSTULADO and VersionArticulo.Tipo.INICIAL not in tipos:
+            accion, etapa = 'Subir el PDF inicial', FechaLimite.Etapa.POSTULACION
+        elif articulo.estado == Articulo.Estado.ACEPTADO and VersionArticulo.Tipo.CORREGIDA not in tipos:
+            accion, etapa = 'Entregar la versión corregida', FechaLimite.Etapa.VERSION_CORREGIDA
+        # "Entregar la version final" se agrega cuando exista el estado de aval para presentacion (HU-62)
+        else:
+            continue
+
+        fecha = next((f.fecha for f in articulo.evento.fechas_limite.all() if f.etapa == etapa), None)
+        if fecha is None or fecha >= ahora:  # Si el plazo ya paso, la accion ya no se puede hacer
+            pendientes.append({'articulo': articulo.pk, 'titulo': articulo.titulo, 'accion': accion, 'fecha_limite': fecha})
+
+    pendientes.sort(key=lambda p: (p['fecha_limite'] is None, p['fecha_limite'] or ahora))  # Primero lo mas urgente
+
+    proximas = (
+        FechaLimite.objects.filter(evento__articulos__in=articulos, fecha__gte=ahora)
+        .select_related('evento').distinct().order_by('fecha')[:5]
+    )
+    return {
+        'totales': totales,
+        'pendientes': pendientes,
+        'proximas_fechas': [
+            {'conferencia': f.evento.nombre, 'etapa': f.get_etapa_display(), 'fecha': f.fecha} for f in proximas
+        ],
+    }

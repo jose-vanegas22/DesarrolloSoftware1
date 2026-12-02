@@ -19,7 +19,7 @@ from .serializers import (
     VersionArticuloSerializer,
     RevisionSerializer,
 )
-from .services import enviar_correo_asignacion, registrar_revision
+from .services import enviar_correo_asignacion, registrar_revision, resumen_autor
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -102,6 +102,17 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
         serializer.is_valid(raise_exception=True)
         revision = registrar_revision(request, articulo, serializer.validated_data)
         return Response(RevisionSerializer(revision).data, status=status.HTTP_201_CREATED)
+
+
+    @extend_schema(
+        summary='Resumen del autor',
+        description='Solo con rol activo de autor. Devuelve cuántos de sus artículos hay en cada estado, '
+                    'sus acciones pendientes con la fecha límite y las próximas fechas límite de sus conferencias.',
+        responses={200: OpenApiResponse(description='totales, pendientes y proximas_fechas')},
+    )
+    @action(detail=False, methods=['get'], url_path='resumen')
+    def resumen(self, request):
+        return Response(resumen_autor(request.user))
 
 
     @extend_schema(
