@@ -31,6 +31,8 @@ def calcular_resultado(articulo):
         else Articulo.Estado.RECHAZADO
     )
     articulo.save(update_fields=['estado', 'actualizado'])
+    # El correo sale cuando la transaccion termina bien, asi la decision ya quedo guardada
+    transaction.on_commit(lambda: enviar_correo_decision(articulo))
     return articulo.estado
 
 
@@ -103,3 +105,41 @@ def enviar_correo_asignacion(asignacion):
         send_mail('Te asignaron un artículo para revisar', mensaje, None, [revisor.correo])
     except (SMTPException, OSError):
         logger.exception('No se pudo enviar el correo de asignación a %s', revisor.correo)
+
+
+
+# HU-77: texto de la decision, siguiente paso y etapa cuya fecha limite se informa.
+# Los avales de la version corregida y la final se agregan aqui con HU-62 y HU-63.
+DECISIONES = {
+    Articulo.Estado.ACEPTADO: (
+        'fue aceptado en la revisión',
+        'Entrega la versión corregida de tu artículo en el sistema.',
+        FechaLimite.Etapa.VERSION_CORREGIDA,
+    ),
+    Articulo.Estado.RECHAZADO: (
+        'no fue aceptado en la revisión',
+        'El artículo no continúa en el proceso de esta conferencia.',
+        None,
+    ),
+}
+
+
+# Avisa a todos los autores la decision sobre su articulo. Nunca menciona a los revisores.
+# Si el envio falla solo se registra el error: la decision ya quedo guardada.
+def enviar_correo_decision(articulo):
+    decision, siguiente_paso, etapa = DECISIONES[articulo.estado]
+    correos = {articulo.autor_responsable.correo, *articulo.autores.values_list('correo', flat=True)}
+
+    mensaje = (
+        f'Hola, el artículo "{articulo.titulo}" de la conferencia {articulo.evento.nombre} {decision}.\n\n'
+        f'Siguiente paso: {siguiente_paso}\n'
+    )
+    fecha = articulo.evento.fechas_limite.filter(etapa=etapa).first() if etapa else None
+    if fecha:
+        mensaje += f'Fecha límite: {timezone.localtime(fecha.fecha):%d/%m/%Y %I:%M %p}\n'
+    mensaje += f'\nPuedes ver las evaluaciones en: {settings.FRONTEND_URL}/articulos/{articulo.pk}\n'
+
+    try:
+        send_mail(f'Decisión sobre tu artículo "{articulo.titulo}"', mensaje, None, sorted(correos))
+    except (SMTPException, OSError):
+        logger.exception('No se pudo enviar el correo de decisión del artículo %s', articulo.pk)
