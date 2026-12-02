@@ -1,6 +1,6 @@
 from django.db import transaction
 from django.db.models import ProtectedError
-from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, extend_schema_view
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser
@@ -21,7 +21,7 @@ from .serializers import (
 )
 from .services import registrar_revision
 from django.shortcuts import get_object_or_404
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 
 
@@ -151,6 +151,32 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
         serializer.is_valid(raise_exception=True)
         serializer.save(articulo=articulo, tipo=VersionArticulo.Tipo.INICIAL)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+    @extend_schema(
+        summary='Descargar PDF del artículo',
+        description='Devuelve un enlace temporal (5 minutos) a la versión vigente del PDF, o a la versión '
+                    'indicada con version=<id>. El autor solo puede descargar los de sus artículos; el comité '
+                    'y el administrador, los de cualquiera. Un artículo deshabilitado, ajeno o sin PDF responde 404.',
+        parameters=[OpenApiParameter('version', int, description='Id de una versión anterior')],
+        responses={200: OpenApiResponse(description='Enlace temporal con la url, el tipo y la fecha de la versión')},
+    )
+    @action(detail=True, methods=['get'], url_path='descargar')
+    def descargar(self, request, pk=None):
+        # get_queryset ya deja fuera los deshabilitados y, para el autor, los artículos ajenos
+        articulo = self.get_object()
+        versiones = articulo.versiones.order_by('-creado', '-pk')  # La más reciente es la vigente
+
+        version_id = request.query_params.get('version')
+        if version_id:
+            versiones = versiones.filter(pk=version_id) if version_id.isdigit() else versiones.none()
+
+        version = versiones.first()
+        if version is None:
+            raise NotFound('El artículo no tiene ese PDF.' if version_id else 'El artículo todavía no tiene PDF.')
+
+        # Cada llamada genera un enlace firmado nuevo
+        return Response({'url': version.archivo.url, 'tipo': version.tipo, 'creado': version.creado})
 
 
 

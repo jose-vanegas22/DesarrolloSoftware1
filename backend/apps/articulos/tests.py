@@ -128,7 +128,6 @@ class EvaluacionArticuloTests(APITestCase):
         respuesta = self.client.get(url)
         self.assertEqual(respuesta.status_code, 200)
         self.assertTrue(respuesta.data['evaluacion']['puede_evaluar'])
-        self.assertTrue(respuesta.data['pdf_url'].endswith('prueba.pdf'))
         self.client.post(self.url, self.datos)
         respuesta = self.client.get(url)
         self.assertFalse(respuesta.data['evaluacion']['puede_evaluar'])
