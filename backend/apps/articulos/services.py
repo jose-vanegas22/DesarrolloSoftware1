@@ -4,6 +4,13 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.eventos.models import FechaLimite
 from apps.usuarios.permissions import obtener_rol_activo
 from .models import Articulo, AsignacionRevision, Revision, VersionArticulo
+import logging
+from smtplib import SMTPException
+from django.conf import settings
+from django.core.mail import send_mail
+
+
+logger = logging.getLogger(__name__) # Se crea un logger para registrar errores y eventos importantes en el servicio de articulos.
 
 
 # HU-18: el resultado se calcula solo cuando existen las tres evaluaciones.
@@ -73,3 +80,26 @@ def registrar_revision(request, articulo, datos):
         articulo.save(update_fields=['estado', 'actualizado'])
     calcular_resultado(articulo)
     return revision
+
+
+
+# HU-76: avisa al revisor que le asignaron un articulo. Solo lleva sus datos, nunca los de los otros revisores.
+# Si el envio falla solo se registra el error: la asignacion ya quedo guardada.
+def enviar_correo_asignacion(asignacion):
+    articulo = asignacion.articulo
+    revisor = asignacion.revisor
+    fecha = articulo.evento.fechas_limite.filter(etapa=FechaLimite.Etapa.REVISION).first()
+    limite = timezone.localtime(fecha.fecha).strftime('%d/%m/%Y %I:%M %p') if fecha else 'sin definir'
+
+    mensaje = (
+        f'Hola {revisor.nombres}, te asignaron un artículo para revisar en Conecta.\n\n'
+        f'Artículo: {articulo.titulo}\n'
+        f'Línea temática: {articulo.get_linea_tematica_display()}\n'
+        f'Conferencia: {articulo.evento.nombre}\n'
+        f'Fecha límite de revisión: {limite}\n\n'
+        f'Ingresa al sistema para aceptar o rechazar la asignación: {settings.FRONTEND_URL}/login\n'
+    )
+    try:
+        send_mail('Te asignaron un artículo para revisar', mensaje, None, [revisor.correo])
+    except (SMTPException, OSError):
+        logger.exception('No se pudo enviar el correo de asignación a %s', revisor.correo)
