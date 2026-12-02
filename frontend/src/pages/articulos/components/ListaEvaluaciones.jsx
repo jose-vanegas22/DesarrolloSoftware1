@@ -15,11 +15,19 @@ export default function ListaEvaluaciones({ articuloId }) {
   const [evaluaciones, setEvaluaciones] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
+  const [aviso, setAviso] = useState("");
+
 
   useEffect(() => {
     getEvaluaciones(articuloId)
       .then(({ data }) => setEvaluaciones(data))
-      .catch(() => setError("No se pudieron cargar las evaluaciones."))
+      .catch((err) => {
+        if (err.response?.status === 403) {
+          setAviso(err.response.data.detail);
+        } else {
+          setError("No se pudieron cargar las evaluaciones.");
+        }
+      })
       .finally(() => setCargando(false));
   }, [articuloId]);
 
@@ -29,8 +37,9 @@ export default function ListaEvaluaciones({ articuloId }) {
 
       {cargando && <p className="detalle-texto">Cargando evaluaciones...</p>}
       {error && <p className="mensaje-error">{error}</p>}
-      {!cargando && !error && evaluaciones.length === 0 && (
-        <p className="detalle-texto">Tu artículo todavía no tiene evaluaciones.</p>
+      {aviso && <p className="detalle-texto">{aviso}</p>}
+      {!cargando && !error && !aviso && evaluaciones.length === 0 && (
+        <p className="detalle-texto">El artículo todavía no tiene evaluaciones.</p>
       )}
 
       {evaluaciones.length > 0 && (
