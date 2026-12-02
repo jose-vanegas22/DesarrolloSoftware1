@@ -262,7 +262,10 @@ export default function ArticuloDetallePage() {
               ))}
             </ul>
           </div>
-          {esAutor && <ListaEvaluaciones articuloId={articulo.id} />}
+          <ListaEvaluaciones
+            key={articulo.evaluacion?.revision ? "evaluado" : "pendiente"}
+            articuloId={articulo.id}
+          />
         </div>
 
 

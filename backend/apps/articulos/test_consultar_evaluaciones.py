@@ -45,6 +45,19 @@ class ConsultarEvaluacionesTests(APITestCase):
             nombres='Diana', apellidos='Revisora', es_comite=True,
         )
 
+        cls.revisor_3 = Usuario.objects.create_user(
+            'revisor3@correo.com', 'clave12345',
+            nombres='Elena', apellidos='Revisora', es_comite=True,
+        )
+        cls.comite_libre = Usuario.objects.create_user(
+            'comite@correo.com', 'clave12345',
+            nombres='Felipe', apellidos='Comite', es_comite=True,
+        )
+        cls.administrador = Usuario.objects.create_user(
+            'admin@correo.com', 'clave12345',
+            nombres='Hugo', apellidos='Admin', es_administrador=True,
+        )
+
         cls.articulo = cls.crear_articulo(cls.autor)
         cls.articulo_sin_evaluaciones = cls.crear_articulo(cls.autor)
         cls.articulo_ajeno = cls.crear_articulo(cls.otro_autor)
@@ -52,6 +65,8 @@ class ConsultarEvaluacionesTests(APITestCase):
         cls.evaluar(cls.articulo, cls.revisor_1, Revision.Decision.ACEPTAR, 'Buen trabajo, corregir la introduccion.')
         cls.evaluar(cls.articulo, cls.revisor_2, Revision.Decision.RECHAZAR, 'Falta sustentar la metodologia.')
         cls.evaluar(cls.articulo_ajeno, cls.revisor_1, Revision.Decision.ACEPTAR, 'Evaluacion de otro articulo.')
+
+        AsignacionRevision.objects.create(articulo=cls.articulo, revisor=cls.revisor_3)
 
     @classmethod
     def crear_articulo(cls, autor):
@@ -150,12 +165,38 @@ class ConsultarEvaluacionesTests(APITestCase):
 
         self.assertEqual(respuesta.status_code, status.HTTP_404_NOT_FOUND)
 
-    def test_rol_comite_no_puede_consultar_evaluaciones_del_autor(self):
-        self.iniciar_sesion(self.revisor_1, 'comite')
+    def test_revisor_sin_entregar_no_ve_las_demas_evaluaciones(self):
+        self.iniciar_sesion(self.revisor_3, 'comite')
 
         respuesta = self.consultar(self.articulo.id)
 
         self.assertEqual(respuesta.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertIn('entregues la tuya', str(respuesta.data['detail']))
+
+    def test_revisor_que_ya_entrego_ve_todas_las_evaluaciones(self):
+        self.iniciar_sesion(self.revisor_1, 'comite')
+
+        respuesta = self.consultar(self.articulo.id)
+
+        self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(respuesta.data), 2)
+
+    def test_comite_que_no_es_revisor_ve_todas_las_evaluaciones(self):
+        self.iniciar_sesion(self.comite_libre, 'comite')
+
+        respuesta = self.consultar(self.articulo.id)
+
+        self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(respuesta.data), 2)
+
+    def test_administrador_ve_todas_las_evaluaciones(self):
+        self.iniciar_sesion(self.administrador, 'administrador')
+
+        respuesta = self.consultar(self.articulo.id)
+
+        self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(respuesta.data), 2)
+
 
     def test_sin_sesion_responde_401(self):
         respuesta = self.consultar(self.articulo.id)

@@ -106,9 +106,9 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
 
     @extend_schema(
         summary='Consultar evaluaciones del artículo',
-        description='Solo con rol activo de autor y únicamente para artículos propios. Devuelve las '
-                    'evaluaciones registradas del artículo sin exponer la identidad de los revisores. '
-                    'Un artículo ajeno o inexistente responde 404.',
+        description='Disponible para el autor (solo sus artículos), el comité y el administrador. No expone '
+                    'la identidad de los revisores. Un revisor asignado que todavía no entrega su evaluación '
+                    'recibe 403: solo puede ver las demás después de entregar la suya.',
         responses={200: RevisionSerializer(many=True)},
     )
     @action(detail=True, methods=['get'], url_path='evaluaciones')
@@ -116,7 +116,15 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
         # get_queryset limita al autor a sus propios artículos, por lo que un artículo ajeno responde 404.
         articulo = self.get_object()
         revisiones = Revision.objects.filter(asignacion__articulo=articulo)
+
+        # Un revisor no debe ver las demás evaluaciones antes de entregar la suya, para no influir en su decisión
+        if obtener_rol_activo(request) == 'comite':
+            asignacion = articulo.asignaciones_revision.filter(revisor=request.user).first()
+            if asignacion and not revisiones.filter(asignacion=asignacion).exists():
+                raise PermissionDenied('Podrás ver las demás evaluaciones cuando entregues la tuya.')
+
         return Response(RevisionSerializer(revisiones, many=True).data)
+
 
 
     @extend_schema(
