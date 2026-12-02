@@ -124,17 +124,11 @@ class ArticuloDetalleSerializer(ArticuloSerializer):
     autores = serializers.SerializerMethodField()
     fecha_pdf = serializers.SerializerMethodField()
     postulacion_abierta = serializers.BooleanField(source='evento.postulacion_abierta', read_only=True)
-    pdf_url = serializers.SerializerMethodField()
     evaluacion = serializers.SerializerMethodField()
 
 
     class Meta(ArticuloSerializer.Meta):
-        fields = ArticuloSerializer.Meta.fields + ['autores', 'fecha_pdf', 'postulacion_abierta', 'pdf_url', 'evaluacion']
-
-    @extend_schema_field(serializers.URLField(allow_null=True))
-    def get_pdf_url(self, articulo):
-        version = articulo.versiones.filter(tipo=VersionArticulo.Tipo.INICIAL).order_by('-creado', '-pk').first()
-        return version.archivo.url if version and version.archivo else None
+        fields = ArticuloSerializer.Meta.fields + ['autores', 'fecha_pdf', 'postulacion_abierta', 'evaluacion']
 
     @extend_schema_field(serializers.DictField())
     def get_evaluacion(self, articulo):

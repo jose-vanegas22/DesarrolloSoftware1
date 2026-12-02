@@ -139,10 +139,15 @@ STORAGES = {
             'region_name': os.getenv('SUPABASE_S3_REGION'),
             'access_key': os.getenv('SUPABASE_S3_ACCESS_KEY_ID'),
             'secret_key': os.getenv('SUPABASE_S3_SECRET_ACCESS_KEY'),
-            'addressing_style': 'path',
-            'signature_version': 's3v4',
             'file_overwrite': False,
-            'client_config': Config(request_checksum_calculation='when_required', response_checksum_validation='when_required'),
+            'querystring_expire': 300,  # Los enlaces firmados de los PDF vencen a los 5 minutos
+            # La firma y el estilo de direccion van dentro de Config: con client_config, django-storages ignora signature_version y addressing_style
+            'client_config': Config(
+                signature_version='s3v4',
+                s3={'addressing_style': 'path'},
+                request_checksum_calculation='when_required',
+                response_checksum_validation='when_required',
+            ),
         },
     },
     'staticfiles': {

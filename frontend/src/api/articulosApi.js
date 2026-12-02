@@ -8,6 +8,8 @@ export const getEvaluaciones = (id) => api.get(`/articulos/${id}/evaluaciones/`)
 export const quitarCoautor = (id, autorId) => api.delete(`/articulos/${id}/autores/${autorId}/`);
 export const createArticulo = (datos) => api.post("/articulos/", datos); // Llama al endpoint para crear un articulo
 export const updateArticulo = (id, datos) => api.patch(`/articulos/${id}/`, datos); // PATCH: solo envia los campos que cambian
+export const descargarPdf = (id, version) => api.get(`/articulos/${id}/descargar/`, { params: { version } }); // Enlace temporal de 5 minutos
+
 
 export const subirPdf = (id, archivo) => {
   const datos = new FormData();

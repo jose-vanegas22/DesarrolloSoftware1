@@ -1,7 +1,7 @@
 import { ArrowLeft, Ban, Pencil, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { getArticulo, reemplazarPdfArticulo } from "../../api/articulosApi";
+import { getArticulo, reemplazarPdfArticulo, descargarPdf } from "../../api/articulosApi";
 import { obtenerRolActivo } from "../../api/authApi";
 import QuitarCoautorModal from "./components/QuitarCoautorModal";
 import DeshabilitarArticuloModal from "./components/DeshabilitarArticuloModal";
@@ -36,6 +36,7 @@ export default function ArticuloDetallePage() {
   const [cargandoPdf, setCargandoPdf] = useState(false);
   const [errorPdf, setErrorPdf] = useState("");
   const inputArchivoRef = useRef(null);
+  
 
   useEffect(() => {
     getArticulo(id)
@@ -61,6 +62,18 @@ export default function ArticuloDetallePage() {
       setErrorResultado("No se pudo actualizar el resultado. Intenta de nuevo.");
     } finally {
       setActualizandoResultado(false);
+    }
+  };
+
+
+  // Se pide un enlace nuevo en cada clic, porque el enlace vence a los 5 minutos
+  const handleAbrirPdf = async () => {
+    setErrorPdf("");
+    try {
+      const { data } = await descargarPdf(articulo.id);
+      window.open(data.url, "_blank", "noopener");
+    } catch (err) {
+      setErrorPdf(err.response?.data?.detail || "No se pudo abrir el PDF.");
     }
   };
 
@@ -277,11 +290,12 @@ export default function ArticuloDetallePage() {
             <p className="detalle-texto">Todavía no se ha entregado el PDF.</p>
           )}
 
-          {articulo.pdf_url && (
-            <a className="boton boton-secundario" href={articulo.pdf_url} target="_blank" rel="noopener noreferrer">
+          {articulo.fecha_pdf && (
+            <button className="boton boton-secundario" type="button" onClick={handleAbrirPdf}>
               Abrir PDF del artículo
-            </a>
+            </button>
           )}
+          {errorPdf && <p className="mensaje-error">{errorPdf}</p>}
 
           {esAutor && articulo.postulacion_abierta ? (
             <form className="detalle-reemplazo" onSubmit={handleReemplazarPdf}>
