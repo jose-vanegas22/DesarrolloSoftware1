@@ -10,6 +10,8 @@ from apps.eventos.models import Evento, FechaLimite
 from apps.usuarios.models import Usuario
 from .models import Articulo, AsignacionRevision, Autor, Revision, VersionArticulo
 from .services import calcular_resultado
+from smtplib import SMTPException
+from django.core import mail
 
 
 class EvaluacionArticuloTests(APITestCase):
@@ -216,6 +218,51 @@ class EvaluacionArticuloTests(APITestCase):
         self.assertEqual(self.client.post(self.url, self.datos).status_code, 201)
         self.articulo.refresh_from_db()
         self.assertEqual(self.articulo.estado, Articulo.Estado.EN_REVISION)
+
+    # ---- Correo de decision (HU-77) ----
+
+    def votar(self, decisiones):
+        for revisor, decision in zip(self.revisores, decisiones):
+            self.autenticar(revisor)
+            self.client.post(self.url, {**self.datos, 'decision': decision})
+
+    def test_correo_a_los_autores_cuando_el_articulo_es_aceptado(self):
+        Autor.objects.create(articulo=self.articulo, nombre='Coautora', afiliacion='Univalle', correo='coautora@example.com')
+        FechaLimite.objects.create(evento=self.evento, etapa='version_corregida', fecha=timezone.now() + timedelta(days=10))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            self.votar(['aceptar', 'aceptar', 'rechazar'])
+
+        self.assertEqual(len(mail.outbox), 1)
+        correo = mail.outbox[0]
+        self.assertEqual(set(correo.to), {'autor@example.com', 'coautora@example.com'})
+        self.assertIn('fue aceptado', correo.body)
+        self.assertIn('versión corregida', correo.body)
+        self.assertIn('Fecha límite', correo.body)
+        for revisor in self.revisores:
+            self.assertNotIn(revisor.correo, correo.body)
+
+    def test_correo_a_los_autores_cuando_el_articulo_es_rechazado(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.votar(['rechazar', 'rechazar', 'aceptar'])
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('no fue aceptado', mail.outbox[0].body)
+        self.assertNotIn('Fecha límite', mail.outbox[0].body)
+
+    def test_no_envia_correo_antes_de_la_tercera_evaluacion(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.votar(['aceptar', 'aceptar'])
+
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_la_decision_queda_registrada_si_falla_el_correo(self):
+        with patch('apps.articulos.services.send_mail', side_effect=SMTPException):
+            with self.captureOnCommitCallbacks(execute=True):
+                self.votar(['aceptar', 'aceptar', 'aceptar'])
+
+        self.articulo.refresh_from_db()
+        self.assertEqual(self.articulo.estado, 'aceptado')
 
 
 
