@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     'apps.eventos',
     'apps.articulos',
     'apps.salas',
+    'apps.agenda',
 ]
 
 AUTH_USER_MODEL = 'usuarios.Usuario'

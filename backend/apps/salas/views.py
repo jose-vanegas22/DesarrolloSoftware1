@@ -8,6 +8,9 @@ from .models import Sala
 from .permissions import PermisoSalas
 from .serializers import SalaSerializer
 
+from django.utils import timezone
+from rest_framework.exceptions import ValidationError
+
 
 @extend_schema_view(
     list=extend_schema(
@@ -63,6 +66,8 @@ class SalaViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='desactivar')
     def desactivar(self, request, pk=None):
         sala = self.get_object()
+        if sala.sesiones.filter(fecha__gte=timezone.localdate()).exists():
+            raise ValidationError({'detail': 'No se puede desactivar la sala porque tiene sesiones programadas.'})
         sala.activo = False
         sala.save(update_fields=['activo'])
         return Response(self.get_serializer(sala).data)

@@ -65,6 +65,14 @@ export default function ConferenciasTabla({ conferencias, onEditar, onFechas, es
                     >
                       Fechas límite
                     </button>
+                    <Link
+                      className="boton boton-secundario"
+                      aria-label={`Sesiones de ${conferencia.nombre}`}
+                      to={`/conferencias/${conferencia.id}/sesiones`}
+                    >
+                      Sesiones
+                    </Link>
+
                   </div>
                 </td>
               )}
