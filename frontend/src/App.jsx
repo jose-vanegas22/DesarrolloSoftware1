@@ -9,7 +9,7 @@ import UsuariosPage from "./pages/usuarios/UsuariosPage";
 import ConferenciasPage from "./pages/conferencias/ConferenciasPage";
 import SalasPage from "./pages/salas/SalasPage";
 import SesionesPage from "./pages/agenda/SesionesPage";
-import AgendaConsultaPage from "./pages/agenda/AgendaConsultaPage";
+import AgendaConsultaPage from "./pages/agenda/AgendaConsultarPage";
 import PostularArticuloPage from "./pages/articulos/PostularArticuloPage";
 import ArticulosPage from "./pages/articulos/ArticulosPage";
 import ArticuloDetallePage from "./pages/articulos/ArticuloDetallePage";
