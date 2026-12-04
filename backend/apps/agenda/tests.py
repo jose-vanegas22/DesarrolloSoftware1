@@ -6,7 +6,8 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from apps.eventos.models import Evento
 from apps.salas.models import Sala
 from apps.usuarios.models import Usuario
-from .models import Sesion
+from apps.articulos.models import Articulo
+from .models import Ponencia, Sesion
 
 
 class SesionesTests(APITestCase):
@@ -159,3 +160,108 @@ class SesionesTests(APITestCase):
         self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
         self.sala.refresh_from_db()
         self.assertFalse(self.sala.activo)
+
+
+
+# HU-23 (SCRUM-34): asignar ponencias a las sesiones
+class PonenciasTests(APITestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        hoy = timezone.localdate()
+        cls.evento = Evento.objects.create(
+            nombre='Conferencia', fecha_inicio=hoy + timedelta(days=30), fecha_fin=hoy + timedelta(days=34),
+        )
+        dia = cls.evento.fecha_inicio
+        sala_1 = Sala.objects.create(nombre='Sala 1', capacidad=40)
+        sala_2 = Sala.objects.create(nombre='Sala 2', capacidad=40)
+        # Dos sesiones a la misma hora en salas distintas; cada una tiene 2 espacios (9:00 y 9:45)
+        cls.sesion = Sesion.objects.create(
+            evento=cls.evento, sala=sala_1, linea_tematica='sistemas_software',
+            fecha=dia, hora_inicio='09:00', hora_fin='10:30',
+        )
+        cls.sesion_paralela = Sesion.objects.create(
+            evento=cls.evento, sala=sala_2, linea_tematica='sistemas_software',
+            fecha=dia, hora_inicio='09:00', hora_fin='10:30',
+        )
+        cls.comite = Usuario.objects.create_user('comite@correo.com', es_comite=True)
+        cls.autor = Usuario.objects.create_user('autor@correo.com', es_autor=True)
+        cls.otro_autor = Usuario.objects.create_user('otro@correo.com', es_autor=True)
+
+        cls.aceptado_1 = cls.crear(cls.autor)
+        cls.aceptado_2 = cls.crear(cls.otro_autor)
+        cls.aceptado_3 = cls.crear(cls.otro_autor)
+        cls.otra_linea = cls.crear(cls.otro_autor, linea='sistemas_inteligentes')
+        cls.postulado = cls.crear(cls.otro_autor, estado='postulado')
+        cls.deshabilitado = cls.crear(cls.otro_autor)
+        Articulo.objects.filter(pk=cls.deshabilitado.pk).update(activo=False)
+
+    @classmethod
+    def crear(cls, autor, estado='aceptado', linea='sistemas_software'):
+        return Articulo.objects.create(
+            evento=cls.evento, autor_responsable=autor, titulo='Articulo', resumen='Resumen',
+            palabras_clave='prueba', linea_tematica=linea, estado=estado,
+        )
+
+    def setUp(self):
+        self.client.force_authenticate(user=self.comite, token={'rol_activo': 'comite'})
+
+    def asignar(self, articulo, sesion=None):
+        sesion = sesion or self.sesion
+        return self.client.post(f'/api/sesiones/{sesion.id}/ponencias/', {'articulo': articulo.id}, format='json')
+
+    def test_asigna_en_el_siguiente_espacio_libre(self):
+        primera = self.asignar(self.aceptado_1)
+        segunda = self.asignar(self.aceptado_2)
+
+        self.assertEqual(primera.status_code, status.HTTP_201_CREATED)
+        self.assertEqual((primera.data['hora_inicio'], primera.data['hora_fin']), ('09:00:00', '09:45:00'))
+        self.assertEqual((segunda.data['hora_inicio'], segunda.data['hora_fin']), ('09:45:00', '10:30:00'))
+
+    def test_no_asigna_si_la_sesion_esta_llena(self):
+        self.asignar(self.aceptado_1)
+        self.asignar(self.aceptado_2)
+
+        respuesta = self.asignar(self.aceptado_3)
+
+        self.assertEqual(respuesta.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('cupo', str(respuesta.data['articulo']))
+
+    def test_rechaza_otra_linea_no_aceptados_y_deshabilitados(self):
+        for articulo in [self.otra_linea, self.postulado, self.deshabilitado]:
+            with self.subTest(articulo=articulo.pk):
+                self.assertEqual(self.asignar(articulo).status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(Ponencia.objects.exists())
+
+    def test_un_articulo_solo_aparece_una_vez_en_la_agenda(self):
+        self.asignar(self.aceptado_1)
+
+        respuesta = self.asignar(self.aceptado_1, self.sesion_paralela)
+
+        self.assertEqual(respuesta.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_un_autor_no_presenta_dos_ponencias_a_la_misma_hora(self):
+        self.asignar(self.aceptado_2)  # otro_autor queda a las 9:00 en la Sala 1
+
+        respuesta = self.asignar(self.aceptado_3, self.sesion_paralela)  # Su otro articulo, en la Sala 2
+
+        self.assertEqual(respuesta.data['hora_inicio'], '09:45:00')
+
+    def test_lista_los_aceptados_sin_sesion(self):
+        self.asignar(self.aceptado_1)
+
+        respuesta = self.client.get(f'/api/sesiones/articulos-por-asignar/?evento={self.evento.id}')
+
+        self.assertEqual({a['id'] for a in respuesta.data}, {self.aceptado_2.id, self.aceptado_3.id, self.otra_linea.id})
+
+    def test_la_sesion_muestra_sus_ponencias(self):
+        self.asignar(self.aceptado_1)
+
+        respuesta = self.client.get(f'/api/sesiones/?evento={self.evento.id}')
+
+        self.assertEqual(respuesta.data[0]['ponencias'][0]['articulo'], self.aceptado_1.id)
+
+    def test_autor_no_puede_asignar_ponencias(self):
+        self.client.force_authenticate(user=self.autor, token={'rol_activo': 'autor'})
+
+        self.assertEqual(self.asignar(self.aceptado_1).status_code, status.HTTP_403_FORBIDDEN)
