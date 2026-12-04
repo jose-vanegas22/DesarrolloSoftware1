@@ -3,7 +3,7 @@ from rest_framework import serializers
 from .models import DURACION_PONENCIA, Ponencia, Sesion
 from apps.articulos.models import Articulo
 from django.db import transaction
-from .services import reubicar_ponencias
+from .services import avisar_cambios_de_sesion, datos_ponencia, reubicar_ponencias
 
 
 
@@ -81,9 +81,13 @@ class SesionSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def update(self, instance, validated_data):
+        # Como estaban las ponencias antes del cambio, para avisar a sus autores (HU-32)
+        antes = {ponencia.pk: datos_ponencia(ponencia) for ponencia in instance.ponencias.select_related('sesion__sala')}
         sesion = super().update(instance, validated_data)
         reubicar_ponencias(sesion)  # Si cambio el horario o la fecha, las ponencias se corren con la sesion
+        avisar_cambios_de_sesion(sesion, antes)
         return sesion
+
 
 
     

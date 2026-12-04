@@ -4,6 +4,12 @@ from django.db.models import Q
 from rest_framework.exceptions import ValidationError
 from apps.articulos.models import Articulo
 from .models import DURACION_PONENCIA, Ponencia, Sesion
+import logging
+from smtplib import SMTPException
+from django.conf import settings
+from django.core.mail import send_mail
+
+logger = logging.getLogger(__name__)
 
 
 # Un autor no puede presentar dos ponencias a la misma hora, aunque sea en otra sala
@@ -73,6 +79,57 @@ def reubicar_ponencias(sesion):
 # Si la sesion destino no la acepta, la transaccion deshace todo y la ponencia queda donde estaba.
 @transaction.atomic
 def mover_ponencia(ponencia, destino):
-    articulo = ponencia.articulo
+    articulo, evento = ponencia.articulo, ponencia.sesion.evento
+    antes = datos_ponencia(ponencia)
     ponencia.delete()
-    return asignar_ponencia(destino, articulo)
+    nueva = asignar_ponencia(destino, articulo)
+    despues = datos_ponencia(nueva)
+    transaction.on_commit(lambda: avisar_cambio_agenda(articulo, evento, antes, despues))  # HU-32
+    return nueva
+
+
+
+
+# HU-32: fecha, horario y sala de una ponencia, para comparar como estaba y como quedo
+def datos_ponencia(ponencia):
+    return {
+        'fecha': ponencia.sesion.fecha,
+        'hora_inicio': ponencia.hora_inicio,
+        'hora_fin': ponencia.hora_fin,
+        'sala': ponencia.sesion.sala.nombre,
+    }
+
+
+def texto_horario(datos):
+    return f"{datos['fecha']:%d/%m/%Y}, de {datos['hora_inicio']:%H:%M} a {datos['hora_fin']:%H:%M}, en {datos['sala']}"
+
+
+# HU-32: avisa a todos los autores que cambio su ponencia. Sin "despues", la ponencia se retiro de la agenda.
+# Solo si la agenda esta publicada; si el envio falla solo se registra el error, el cambio ya quedo guardado.
+def avisar_cambio_agenda(articulo, evento, antes, despues=None):
+    if not evento.agenda_publicada or antes == despues:
+        return
+
+    correos = {articulo.autor_responsable.correo, *articulo.autores.values_list('correo', flat=True)}
+    if despues:
+        cambio = f'Antes: {texto_horario(antes)}\nAhora: {texto_horario(despues)}\n'
+    else:
+        cambio = f'Estaba programada el {texto_horario(antes)}, y se retiró de la agenda.\n'
+    mensaje = (
+        f'Hola, cambió la programación de la ponencia del artículo "{articulo.titulo}" '
+        f'en la conferencia {evento.nombre}.\n\n{cambio}\n'
+        f'Consulta la agenda en: {settings.FRONTEND_URL}/conferencias/{evento.pk}/agenda\n'
+    )
+    try:
+        send_mail(f'Cambio en la agenda: "{articulo.titulo}"', mensaje, None, sorted(correos))
+    except (SMTPException, OSError):
+        logger.exception('No se pudo enviar el correo de cambio de agenda del artículo %s', articulo.pk)
+
+
+# HU-32: despues de editar una sesion, avisa por cada ponencia comparando con como estaba
+def avisar_cambios_de_sesion(sesion, antes):
+    for ponencia in sesion.ponencias.select_related('articulo', 'sesion__sala', 'sesion__evento'):
+        despues = datos_ponencia(ponencia)
+        transaction.on_commit(
+            lambda p=ponencia, a=antes[ponencia.pk], d=despues: avisar_cambio_agenda(p.articulo, p.sesion.evento, a, d)
+        )
