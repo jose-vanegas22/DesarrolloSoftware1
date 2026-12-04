@@ -270,3 +270,131 @@
     width: 100%;
   }
 }
+
+
+.conferencias-resumen {
+  margin: 4px 0 0;
+  color: var(--color-texto-secundario);
+}
+
+/* Cada conferencia como un boleto: dos por fila en pantalla grande, uno en celular */
+.conferencias-boletos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.conferencia-boleto {
+  flex: 1 1 460px;
+  display: flex;
+  min-height: 190px;
+  overflow: hidden;
+  border: 1px solid var(--color-borde);
+  border-radius: 20px;
+  background: var(--color-fondo);
+  box-shadow: var(--sombra-suave);
+}
+
+.conferencia-talon {
+  flex: 0 0 132px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 20px 12px;
+  border-right: 3px dashed var(--color-fondo);
+  background: var(--color-principal);
+  color: #ffffff;
+  text-align: center;
+}
+
+.conferencia-talon span:first-child {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.conferencia-talon strong {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.conferencia-talon span:last-child {
+  font-size: 0.82rem;
+}
+
+.conferencia-finalizada .conferencia-talon {
+  background: #8a7f8d;
+}
+
+.conferencia-cuerpo {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.conferencia-cuerpo h2 {
+  margin: 0 0 4px;
+  font-size: 1.2rem;
+  overflow-wrap: anywhere;
+}
+
+.conferencia-cuando {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-texto-secundario);
+}
+
+.conferencia-curso {
+  color: var(--color-exito);
+}
+
+.conferencia-etiquetas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.conferencia-etiqueta {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e7e1d7;
+  color: var(--color-texto-secundario);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.conferencia-abierta {
+  background: #dcefe2;
+  color: var(--color-exito);
+}
+
+.conferencia-publicada {
+  background: #ece4f0;
+  color: var(--color-principal);
+}
+
+.conferencia-cuerpo .conferencias-botones {
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+
+/* En celular el talon queda arriba, en una sola linea */
+@media (max-width: 520px) {
+  .conferencia-boleto {
+    flex-direction: column;
+  }
+
+  .conferencia-talon {
+    flex-basis: auto;
+    flex-direction: row;
+    gap: 8px;
+    border-right: none;
+    border-bottom: 3px dashed var(--color-fondo);
+  }
+}
