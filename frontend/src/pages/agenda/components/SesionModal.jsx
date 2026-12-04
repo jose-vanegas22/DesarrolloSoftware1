@@ -1,11 +1,12 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { createSesion } from "../../../api/agendaApi";
 import { getSalas } from "../../../api/salasApi";
 import CampoFormulario from "../../../components/CampoFormulario";
 import { LINEAS_TEMATICAS } from "../../articulos/lineasTematicas";
+import { createSesion, updateSesion } from "../../../api/agendaApi";
+import { DURACION_PONENCIA, totalCupos } from "../agendaUtils";
 
-const DURACION_PONENCIA = 45; // Minutos por ponencia, igual que en el backend
+
 const MAX_PONENCIAS = 8;
 
 const FORMULARIO_INICIAL = { fecha: "", hora_inicio: "", ponencias: "1", sala: "", linea_tematica: "" };
@@ -17,8 +18,20 @@ const sumarMinutos = (hora, minutos) => {
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 };
 
-export default function SesionModal({ conferencia, onCerrar, onGuardado }) {
-  const [formulario, setFormulario] = useState(FORMULARIO_INICIAL);
+export default function SesionModal({ conferencia, sesion, onCerrar, onGuardado }) {
+  const editando = Boolean(sesion);
+  const [formulario, setFormulario] = useState(() => (editando
+    ? {
+        fecha: sesion.fecha,
+        hora_inicio: sesion.hora_inicio.slice(0, 5),
+        ponencias: String(totalCupos(sesion)),
+        sala: String(sesion.sala),
+        linea_tematica: sesion.linea_tematica,
+      }
+    : FORMULARIO_INICIAL));
+  // Al editar no se puede achicar por debajo de las ponencias ni cambiar la linea si ya tiene ponencias
+  const minimoPonencias = editando ? Math.max(sesion.ponencias.length, 1) : 1;
+  const lineaBloqueada = editando && sesion.ponencias.length > 0;
   const [salas, setSalas] = useState([]);
   const [errores, setErrores] = useState({});
   const [enviando, setEnviando] = useState(false);
@@ -41,19 +54,19 @@ export default function SesionModal({ conferencia, onCerrar, onGuardado }) {
     setEnviando(true);
 
     try {
-      const { ponencias, ...datos } = formulario;
-      await createSesion({
-        ...datos,
-        hora_fin: sumarMinutos(formulario.hora_inicio, ponencias * DURACION_PONENCIA),
-        evento: conferencia.id,
-      });
-
+      const { ponencias, ...resto } = formulario;
+      const datos = { ...resto, hora_fin: sumarMinutos(formulario.hora_inicio, ponencias * DURACION_PONENCIA) };
+      if (editando) {
+        await updateSesion(sesion.id, datos);
+      } else {
+        await createSesion({ ...datos, evento: conferencia.id });
+      }
       onGuardado();
     } catch (err) {
       const datos = err.response?.data;
       setErrores(typeof datos === "object" && datos !== null
         ? datos
-        : { general: ["No se pudo crear la sesión. Intenta de nuevo."] });
+        : { general: ["No se pudo guardar la sesión. Intenta de nuevo."] });
       setEnviando(false);
     }
   };
@@ -69,7 +82,7 @@ export default function SesionModal({ conferencia, onCerrar, onGuardado }) {
       <form onSubmit={handleSubmit}>
         <div className="conferencia-modal-encabezado">
           <div>
-            <h2>Crear sesión</h2>
+            <h2>{editando ? "Editar sesión" : "Crear sesión"}</h2>
             <p className="conferencia-modal-subtitulo">Cada ponencia dura 45 minutos. La hora de fin se calcula según la cantidad de ponencias.</p>
           </div>
           <button className="conferencia-modal-cerrar" type="button" aria-label="Cerrar" onClick={onCerrar}>
@@ -91,7 +104,7 @@ export default function SesionModal({ conferencia, onCerrar, onGuardado }) {
             <div className="campo">
               <label htmlFor="sesion-ponencias">Ponencias</label>
               <select id="sesion-ponencias" name="ponencias" value={formulario.ponencias} onChange={handleChange} required>
-                {Array.from({ length: MAX_PONENCIAS }, (_, i) => i + 1).map((cantidad) => (
+                {Array.from({ length: MAX_PONENCIAS }, (_, i) => i + 1).filter((cantidad) => cantidad >= minimoPonencias).map((cantidad) => (
                   <option key={cantidad} value={cantidad}>
                     {cantidad} ({cantidad * DURACION_PONENCIA} min)
                   </option>
@@ -119,13 +132,14 @@ export default function SesionModal({ conferencia, onCerrar, onGuardado }) {
         <div>
           <div className="campo">
             <label htmlFor="sesion-linea">Línea temática</label>
-            <select id="sesion-linea" name="linea_tematica" value={formulario.linea_tematica} onChange={handleChange} required>
+            <select id="sesion-linea" name="linea_tematica" value={formulario.linea_tematica} onChange={handleChange} disabled={lineaBloqueada} required>
               <option value="">Selecciona una línea</option>
               {LINEAS_TEMATICAS.map((linea) => (
                 <option key={linea.valor} value={linea.valor}>{linea.texto}</option>
               ))}
             </select>
           </div>
+          {lineaBloqueada && <p className="conferencia-modal-subtitulo">No se puede cambiar porque la sesión ya tiene ponencias.</p>}
           {mostrarError("linea_tematica")}
         </div>
 
