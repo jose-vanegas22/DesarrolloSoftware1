@@ -193,49 +193,7 @@
   flex: 1 1 180px;
 }
 
-.agenda-dia {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
 
-.agenda-dia-titulo {
-  margin: 8px 0 0;
-  font-size: 1.1rem;
-}
-
-.agenda-dia-titulo::first-letter {
-  text-transform: uppercase;
-}
-
-.agenda-dia-sesiones {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-}
-
-.agenda-sesion {
-  flex: 1 1 300px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--color-borde);
-  border-radius: 16px;
-  box-shadow: var(--sombra-suave);
-}
-
-.agenda-sesion-encabezado {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.agenda-sesion-sala {
-  font-size: 0.85rem;
-  color: var(--color-texto-secundario);
-}
 
 .agenda-programa {
   margin: 0;
@@ -264,4 +222,24 @@
 
 .agenda-programa-titulo {
   font-weight: 600;
+}
+
+
+.agenda-publicacion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+
+/* Hojas de calendario que se acomodan de izquierda a derecha y bajan cuando no caben */
+.agenda-calendario-grilla {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.agenda-programa li > div .agenda-ayuda:last-child {
+  font-size: 0.78rem;
 }

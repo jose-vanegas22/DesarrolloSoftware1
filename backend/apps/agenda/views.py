@@ -172,3 +172,40 @@ class AgendaView(APIView):
             },
             'sesiones': SesionAgendaSerializer(sesiones, many=True).data,
         })
+
+
+
+    # HU-79: publicar o despublicar la agenda de una conferencia
+class PublicacionAgendaView(APIView):
+    permission_classes = [IsAuthenticated, PermisoSesiones]
+
+    @extend_schema(
+        summary='Publicar la agenda',
+        description='Solo con rol activo de administrador o comité. Requiere al menos una ponencia asignada. '
+                    'Devuelve cuántos artículos aceptados quedaron sin sesión.',
+        request=None,
+        responses={200: OpenApiResponse(description='agenda_publicada y articulos_sin_sesion')},
+    )
+    def post(self, request, evento_id):
+        evento = get_object_or_404(Evento, pk=evento_id, activo=True)
+        if not Ponencia.objects.filter(sesion__evento=evento, articulo__activo=True).exists():
+            raise ValidationError({'detail': 'La agenda necesita al menos una ponencia asignada para publicarse.'})
+
+        evento.agenda_publicada = True
+        evento.save(update_fields=['agenda_publicada', 'actualizado'])
+        sin_sesion = Articulo.objects.filter(
+            evento=evento, activo=True, estado=Articulo.Estado.ACEPTADO, ponencia__isnull=True,
+        ).count()
+        return Response({'agenda_publicada': True, 'articulos_sin_sesion': sin_sesion})
+
+    @extend_schema(
+        summary='Despublicar la agenda',
+        description='Solo con rol activo de administrador o comité. Los autores dejan de verla.',
+        request=None,
+        responses={200: OpenApiResponse(description='agenda_publicada')},
+    )
+    def delete(self, request, evento_id):
+        evento = get_object_or_404(Evento, pk=evento_id, activo=True)
+        evento.agenda_publicada = False
+        evento.save(update_fields=['agenda_publicada', 'actualizado'])
+        return Response({'agenda_publicada': False})

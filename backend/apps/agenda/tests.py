@@ -455,3 +455,76 @@ class ConsultarAgendaTests(APITestCase):
         respuesta = self.client.get(f'/api/agenda/{self.evento.id}/')
 
         self.assertEqual(respuesta.status_code, status.HTTP_401_UNAUTHORIZED)
+
+
+
+# HU-79 (SCRUM-549): publicar la agenda
+class PublicarAgendaTests(APITestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        hoy = timezone.localdate()
+        cls.evento = Evento.objects.create(nombre='Conferencia', fecha_inicio=hoy, fecha_fin=hoy)
+        cls.sin_ponencias = Evento.objects.create(nombre='Conferencia vacia', fecha_inicio=hoy, fecha_fin=hoy)
+        sala = Sala.objects.create(nombre='Sala 1', capacidad=40)
+        sesion = Sesion.objects.create(
+            evento=cls.evento, sala=sala, linea_tematica='sistemas_software',
+            fecha=hoy, hora_inicio='09:00', hora_fin='10:30',
+        )
+        cls.comite = Usuario.objects.create_user('comite@correo.com', es_comite=True)
+        cls.autor = Usuario.objects.create_user('autor@correo.com', es_autor=True)
+        programado = cls.crear_articulo()
+        cls.crear_articulo()  # Aceptado que se queda sin sesion
+        Ponencia.objects.create(sesion=sesion, articulo=programado, hora_inicio='09:00', hora_fin='09:45')
+
+    @classmethod
+    def crear_articulo(cls):
+        return Articulo.objects.create(
+            evento=cls.evento, autor_responsable=cls.autor, titulo='Articulo', resumen='Resumen',
+            palabras_clave='prueba', linea_tematica='sistemas_software', estado='aceptado',
+        )
+
+    def setUp(self):
+        self.client.force_authenticate(user=self.comite, token={'rol_activo': 'comite'})
+
+    def url(self, evento):
+        return f'/api/agenda/{evento.id}/publicacion/'
+
+    def test_publica_la_agenda_y_cuenta_los_aceptados_sin_sesion(self):
+        respuesta = self.client.post(self.url(self.evento))
+
+        self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
+        self.assertEqual(respuesta.data['articulos_sin_sesion'], 1)
+        self.evento.refresh_from_db()
+        self.assertTrue(self.evento.agenda_publicada)
+
+    def test_no_publica_una_agenda_sin_ponencias(self):
+        respuesta = self.client.post(self.url(self.sin_ponencias))
+
+        self.assertEqual(respuesta.status_code, status.HTTP_400_BAD_REQUEST)
+        self.sin_ponencias.refresh_from_db()
+        self.assertFalse(self.sin_ponencias.agenda_publicada)
+
+    def test_despublica_la_agenda(self):
+        self.client.post(self.url(self.evento))
+
+        respuesta = self.client.delete(self.url(self.evento))
+
+        self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
+        self.evento.refresh_from_db()
+        self.assertFalse(self.evento.agenda_publicada)
+
+    def test_al_publicarla_el_autor_puede_consultarla(self):
+        self.client.post(self.url(self.evento))
+        self.client.force_authenticate(user=self.autor, token={'rol_activo': 'autor'})
+
+        respuesta = self.client.get(f'/api/agenda/{self.evento.id}/')
+
+        self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
+
+    def test_autor_no_puede_publicar(self):
+        self.client.force_authenticate(user=self.autor, token={'rol_activo': 'autor'})
+
+        respuesta = self.client.post(self.url(self.evento))
+
+        self.assertEqual(respuesta.status_code, status.HTTP_403_FORBIDDEN)
