@@ -3,6 +3,9 @@ import { useEffect, useState } from "react";
 import { activarSala, desactivarSala, getSalas } from "../../api/salasApi";
 import SalaModal from "./components/SalaModal";
 import "../conferencias/ConferenciasPage.css";
+import SalaTarjeta from "./components/SalaTarjeta";
+import "./SalasPage.css";
+
 
 export default function SalasPage() {
   const [salas, setSalas] = useState([]);
@@ -41,10 +44,17 @@ export default function SalasPage() {
     }
   };
 
+  const activas = salas.filter((sala) => sala.activo).length;
+
+
   return (
     <section className="conferencias-pagina">
       <div className="conferencias-encabezado">
-        <h1>Salas</h1>
+        <div>
+          <h1>Salas</h1>
+          {salas.length > 0 && <p className="sala-resumen">{salas.length} salas · {activas} activas</p>}
+        </div>
+
         <button className="boton boton-principal" type="button" onClick={() => setCreando(true)}>
           <Plus size={16} aria-hidden="true" />
           Registrar sala
@@ -56,38 +66,10 @@ export default function SalasPage() {
       {cargando && <p>Cargando salas...</p>}
       {!cargando && !error && salas.length === 0 && <p>No hay salas registradas.</p>}
       {!cargando && salas.length > 0 && (
-        <div className="conferencias-tabla">
-          <table>
-            <thead>
-              <tr>
-                <th>Nombre</th>
-                <th>Capacidad</th>
-                <th>Estado</th>
-                <th>Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {salas.map((sala) => (
-                <tr key={sala.id}>
-                  <td className="conferencias-nombre">{sala.nombre}</td>
-                  <td className="conferencias-fecha">{sala.capacidad} personas</td>
-                  <td>
-                    <span className="conferencias-etiqueta">{sala.activo ? "Activa" : "Inactiva"}</span>
-                  </td>
-                  <td>
-                    <button
-                      className="boton boton-secundario"
-                      type="button"
-                      aria-label={`${sala.activo ? "Desactivar" : "Activar"} ${sala.nombre}`}
-                      onClick={() => handleCambiarEstado(sala)}
-                    >
-                      {sala.activo ? "Desactivar" : "Activar"}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="salas-grilla">
+          {salas.map((sala) => (
+            <SalaTarjeta key={sala.id} sala={sala} onCambiarEstado={handleCambiarEstado} />
+          ))}
         </div>
       )}
 
