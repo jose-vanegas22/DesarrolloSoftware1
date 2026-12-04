@@ -150,6 +150,8 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
         # Solo cambia la disponibilidad; conserva el estado de revision y los datos asociados.
         articulo.activo = False
         articulo.save(update_fields=['activo', 'actualizado'])
+        if hasattr(articulo, 'ponencia'):  # Un articulo deshabilitado sale de la agenda
+            articulo.ponencia.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @extend_schema(summary='Subir PDF inicial',

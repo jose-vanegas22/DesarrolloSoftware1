@@ -265,3 +265,96 @@ class PonenciasTests(APITestCase):
         self.client.force_authenticate(user=self.autor, token={'rol_activo': 'autor'})
 
         self.assertEqual(self.asignar(self.aceptado_1).status_code, status.HTTP_403_FORBIDDEN)
+
+    # ---- Editar la agenda (HU-25) ----
+
+    def editar(self, sesion, **datos):
+        return self.client.patch(f'/api/sesiones/{sesion.id}/', datos, format='json')
+
+    def mover(self, ponencia_id, sesion):
+        return self.client.post(f'/api/ponencias/{ponencia_id}/mover/', {'sesion': sesion.id}, format='json')
+
+    def test_edita_la_sala_y_el_horario_de_una_sesion(self):
+        sala_3 = Sala.objects.create(nombre='Sala 3', capacidad=30)
+
+        respuesta = self.editar(self.sesion, sala=sala_3.id, hora_inicio='14:00', hora_fin='15:30')
+
+        self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
+        self.sesion.refresh_from_db()
+        self.assertEqual(self.sesion.sala, sala_3)
+
+    def test_al_cambiar_el_horario_las_ponencias_se_corren(self):
+        self.asignar(self.aceptado_1)
+        self.asignar(self.aceptado_2)
+
+        self.editar(self.sesion, hora_inicio='10:00', hora_fin='11:30')
+
+        horas = self.sesion.ponencias.values_list('hora_inicio', flat=True)
+        self.assertEqual([hora.strftime('%H:%M') for hora in horas], ['10:00', '10:45'])
+
+    def test_no_achica_la_sesion_por_debajo_de_sus_ponencias(self):
+        self.asignar(self.aceptado_1)
+        self.asignar(self.aceptado_2)
+
+        respuesta = self.editar(self.sesion, hora_fin='09:45')
+
+        self.assertEqual(respuesta.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_no_cambia_la_linea_de_una_sesion_con_ponencias(self):
+        self.asignar(self.aceptado_1)
+
+        respuesta = self.editar(self.sesion, linea_tematica='sistemas_inteligentes')
+
+        self.assertEqual(respuesta.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_al_editar_no_choca_con_otra_sesion_de_la_misma_sala(self):
+        respuesta = self.editar(self.sesion, sala=self.sesion_paralela.sala_id)
+
+        self.assertEqual(respuesta.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_mueve_una_ponencia_a_otra_sesion_de_su_linea(self):
+        ponencia = self.asignar(self.aceptado_1).data
+
+        respuesta = self.mover(ponencia['id'], self.sesion_paralela)
+
+        self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
+        self.assertEqual(Ponencia.objects.get(articulo=self.aceptado_1).sesion, self.sesion_paralela)
+
+    def test_no_mueve_una_ponencia_a_otra_linea(self):
+        otra_linea = Sesion.objects.create(
+            evento=self.evento, sala=self.sesion.sala, linea_tematica='sistemas_inteligentes',
+            fecha=self.sesion.fecha, hora_inicio='14:00', hora_fin='14:45',
+        )
+        ponencia = self.asignar(self.aceptado_1).data
+
+        respuesta = self.mover(ponencia['id'], otra_linea)
+
+        self.assertEqual(respuesta.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(Ponencia.objects.get(articulo=self.aceptado_1).sesion, self.sesion)  # No se perdio
+
+    def test_retirar_una_ponencia_devuelve_el_articulo_a_por_asignar(self):
+        ponencia = self.asignar(self.aceptado_1).data
+
+        respuesta = self.client.delete(f'/api/ponencias/{ponencia["id"]}/')
+
+        self.assertEqual(respuesta.status_code, status.HTTP_204_NO_CONTENT)
+        por_asignar = self.client.get(f'/api/sesiones/articulos-por-asignar/?evento={self.evento.id}')
+        self.assertIn(self.aceptado_1.id, [articulo['id'] for articulo in por_asignar.data])
+
+    def test_no_elimina_una_sesion_con_ponencias(self):
+        self.asignar(self.aceptado_1)
+
+        self.assertEqual(self.client.delete(f'/api/sesiones/{self.sesion.id}/').status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(self.client.delete(f'/api/sesiones/{self.sesion_paralela.id}/').status_code, status.HTTP_204_NO_CONTENT)
+
+    def test_deshabilitar_un_articulo_lo_saca_de_la_agenda(self):
+        self.asignar(self.aceptado_1)
+
+        self.client.post(f'/api/articulos/{self.aceptado_1.id}/deshabilitar/')
+
+        self.assertFalse(Ponencia.objects.filter(articulo=self.aceptado_1).exists())
+
+    def test_autor_no_puede_editar_la_agenda(self):
+        self.client.force_authenticate(user=self.autor, token={'rol_activo': 'autor'})
+
+        self.assertEqual(self.editar(self.sesion, hora_fin='11:15').status_code, status.HTTP_403_FORBIDDEN)

@@ -24,6 +24,8 @@ export default function SesionesPage() {
   const [creando, setCreando] = useState(false);
   const [version, setVersion] = useState(0); // Al cambiar, se vuelve a cargar la lista
   const [sesionAbiertaId, setSesionAbiertaId] = useState(null);
+  const [sesionEditadaId, setSesionEditadaId] = useState(null);
+  const sesionEditada = sesiones.find((sesion) => sesion.id === sesionEditadaId);
 
 
   useEffect(() => {
@@ -37,8 +39,15 @@ export default function SesionesPage() {
   }, [id, version]);
 
   const handleGuardado = () => {
+    setMensaje(sesionEditada ? "Sesión actualizada correctamente." : "Sesión creada correctamente.");
     setCreando(false);
-    setMensaje("Sesión creada correctamente.");
+    setSesionEditadaId(null);
+    setVersion(version + 1);
+  };
+
+  // Mover, retirar o eliminar: se muestra el mensaje y se recarga la agenda
+  const handleCambioAgenda = (texto) => {
+    setMensaje(texto);
     setVersion(version + 1);
   };
 
@@ -109,8 +118,25 @@ export default function SesionesPage() {
 
       {conferencia && <ArticulosPorAsignar articulos={articulos} sesiones={sesiones} onAsignado={handleAsignado} />}
 
-      {creando && <SesionModal conferencia={conferencia} onCerrar={() => setCreando(false)} onGuardado={handleGuardado} />}
-      {sesionAbierta && <PonenciasModal sesion={sesionAbierta} onCerrar={() => setSesionAbiertaId(null)} />}
+      {(creando || sesionEditada) && (
+        <SesionModal
+          conferencia={conferencia}
+          sesion={sesionEditada}
+          onCerrar={() => { setCreando(false); setSesionEditadaId(null); }}
+          onGuardado={handleGuardado}
+        />
+      )}
+
+      {/* Mientras se edita la sesion, su modal se oculta; al guardar vuelve a aparecer con los datos nuevos */}
+      {sesionAbierta && !sesionEditada && (
+        <PonenciasModal
+          sesion={sesionAbierta}
+          sesiones={sesiones}
+          onCerrar={() => setSesionAbiertaId(null)}
+          onEditar={() => setSesionEditadaId(sesionAbierta.id)}
+          onCambio={handleCambioAgenda}
+        />
+      )}
 
     </section>
   );
