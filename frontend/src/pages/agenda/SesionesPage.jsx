@@ -1,10 +1,15 @@
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
-import { getSesiones } from "../../api/agendaApi";
+import { getArticulosPorAsignar, getSesiones } from "../../api/agendaApi";
 import { getEvento } from "../../api/eventosApi";
 import SesionModal from "./components/SesionModal";
 import "../conferencias/ConferenciasPage.css";
+import ArticulosPorAsignar from "./components/ArticulosPorAsignar";
+import "./AgendaPage.css";
+import PonenciasModal from "./components/PonenciasModal";
+import { totalCupos } from "./agendaUtils";
+
 
 const formatearFecha = (fecha) =>
   new Date(`${fecha}T00:00:00`).toLocaleDateString("es-CO", { weekday: "long", day: "2-digit", month: "short" });
@@ -13,16 +18,20 @@ export default function SesionesPage() {
   const { id } = useParams();
   const [conferencia, setConferencia] = useState(null);
   const [sesiones, setSesiones] = useState([]);
+  const [articulos, setArticulos] = useState([]);
   const [error, setError] = useState("");
   const [mensaje, setMensaje] = useState("");
   const [creando, setCreando] = useState(false);
   const [version, setVersion] = useState(0); // Al cambiar, se vuelve a cargar la lista
+  const [sesionAbiertaId, setSesionAbiertaId] = useState(null);
+
 
   useEffect(() => {
-    Promise.all([getEvento(id), getSesiones(id)])
-      .then(([respuestaConferencia, respuestaSesiones]) => {
+    Promise.all([getEvento(id), getSesiones(id), getArticulosPorAsignar(id)])
+      .then(([respuestaConferencia, respuestaSesiones, respuestaArticulos]) => {
         setConferencia(respuestaConferencia.data);
         setSesiones(respuestaSesiones.data);
+        setArticulos(respuestaArticulos.data);
       })
       .catch(() => setError("No se pudieron cargar las sesiones."));
   }, [id, version]);
@@ -32,6 +41,16 @@ export default function SesionesPage() {
     setMensaje("Sesión creada correctamente.");
     setVersion(version + 1);
   };
+
+  // Al asignar se recargan las sesiones y la lista, asi el articulo pasa de la lista a su sesion
+  const handleAsignado = (titulo) => {
+    setMensaje(`"${titulo}" quedó asignado a la agenda.`);
+    setVersion(version + 1);
+  };
+
+  const sesionAbierta = sesiones.find((sesion) => sesion.id === sesionAbiertaId);
+
+
 
   return (
     <section className="conferencias-pagina">
@@ -53,31 +72,46 @@ export default function SesionesPage() {
       {!conferencia && !error && <p>Cargando sesiones...</p>}
       {conferencia && sesiones.length === 0 && <p>Esta conferencia todavía no tiene sesiones.</p>}
       {sesiones.length > 0 && (
-        <div className="conferencias-tabla">
-          <table>
-            <thead>
-              <tr>
-                <th>Fecha</th>
-                <th>Horario</th>
-                <th>Sala</th>
-                <th>Línea temática</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sesiones.map((sesion) => (
-                <tr key={sesion.id}>
-                  <td className="conferencias-nombre">{formatearFecha(sesion.fecha)}</td>
-                  <td className="conferencias-fecha">{sesion.hora_inicio.slice(0, 5)} a {sesion.hora_fin.slice(0, 5)}</td>
-                  <td className="conferencias-fecha">{sesion.sala_nombre}</td>
-                  <td className="conferencias-fecha">{sesion.linea_tematica_nombre}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <p className="agenda-ayuda">Desliza a los lados para ver más sesiones. Toca una sesión para ver sus ponencias.</p>
+          <div className="agenda-calendario">
+            {sesiones.map((sesion) => {
+              const fecha = new Date(`${sesion.fecha}T00:00:00`);
+              const total = totalCupos(sesion);
+              const llena = sesion.ponencias.length === total;
+              return (
+                <button
+                  key={sesion.id}
+                  type="button"
+                  className="agenda-hoja"
+                  onClick={() => setSesionAbiertaId(sesion.id)}
+                  aria-label={`Ver ponencias de la sesión del ${formatearFecha(sesion.fecha)} a las ${sesion.hora_inicio.slice(0, 5)}`}
+                >
+                  <span className="agenda-hoja-fecha">
+                    <span>{fecha.toLocaleDateString("es-CO", { weekday: "long" })}</span>
+                    <strong>{fecha.getDate()}</strong>
+                    <span>{fecha.toLocaleDateString("es-CO", { month: "long" })}</span>
+                  </span>
+                  <span className="agenda-hoja-datos">
+                    <strong>{sesion.hora_inicio.slice(0, 5)} a {sesion.hora_fin.slice(0, 5)}</strong>
+                    <span className="agenda-hoja-sala">{sesion.sala_nombre}</span>
+                    <span className="agenda-hoja-linea">{sesion.linea_tematica_nombre}</span>
+                    <span className={llena ? "agenda-hoja-cupo agenda-hoja-llena" : "agenda-hoja-cupo"}>
+                      {llena ? `Sesión llena · ${total} de ${total}` : `${sesion.ponencias.length} de ${total} ponencias`}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </>
       )}
 
+      {conferencia && <ArticulosPorAsignar articulos={articulos} sesiones={sesiones} onAsignado={handleAsignado} />}
+
       {creando && <SesionModal conferencia={conferencia} onCerrar={() => setCreando(false)} onGuardado={handleGuardado} />}
+      {sesionAbierta && <PonenciasModal sesion={sesionAbierta} onCerrar={() => setSesionAbiertaId(null)} />}
+
     </section>
   );
 }

@@ -1,18 +1,41 @@
 from datetime import datetime
 from rest_framework import serializers
-from .models import Sesion
+from .models import DURACION_PONENCIA, Ponencia, Sesion
+from apps.articulos.models import Articulo
 
-DURACION_PONENCIA = 45  # Minutos que dura cada ponencia, incluidas las preguntas
+
+
+
+class PonenciaSerializer(serializers.ModelSerializer):
+    titulo = serializers.CharField(source='articulo.titulo', read_only=True)
+
+    class Meta:
+        model = Ponencia
+        fields = ['id', 'articulo', 'titulo', 'hora_inicio', 'hora_fin']
+        read_only_fields = ['hora_inicio', 'hora_fin']  # La hora la calcula el sistema
+
+
+class AsignarPonenciaSerializer(serializers.Serializer):
+    articulo = serializers.PrimaryKeyRelatedField(queryset=Articulo.objects.filter(activo=True))  # Los deshabilitados no se pueden asignar
+
+
+class ArticuloPorAsignarSerializer(serializers.ModelSerializer):
+    linea_tematica_nombre = serializers.CharField(source='get_linea_tematica_display', read_only=True)
+
+    class Meta:
+        model = Articulo
+        fields = ['id', 'titulo', 'linea_tematica', 'linea_tematica_nombre']
 
 
 class SesionSerializer(serializers.ModelSerializer):
     sala_nombre = serializers.CharField(source='sala.nombre', read_only=True)
     linea_tematica_nombre = serializers.CharField(source='get_linea_tematica_display', read_only=True)
+    ponencias = PonenciaSerializer(many=True, read_only=True)
 
     class Meta:
         model = Sesion
         fields = ['id', 'evento', 'fecha', 'hora_inicio', 'hora_fin', 'sala', 'sala_nombre',
-                  'linea_tematica', 'linea_tematica_nombre']
+                  'linea_tematica', 'linea_tematica_nombre', 'ponencias']
 
     def validate(self, attrs):
         evento, sala, fecha = attrs['evento'], attrs['sala'], attrs['fecha']

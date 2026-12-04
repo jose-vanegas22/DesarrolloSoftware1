@@ -1,0 +1,139 @@
+.agenda-subtitulo {
+  margin: 8px 0 0;
+  font-size: 1.1rem;
+}
+
+.agenda-ayuda {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--color-texto-secundario);
+}
+
+/* Fila de sesiones que se desliza a los lados, sin barra visible */
+.agenda-calendario {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  padding: 8px 4px 16px;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none; /* Firefox */
+}
+
+.agenda-calendario::-webkit-scrollbar {
+  display: none; /* Chrome y Edge */
+}
+
+.agenda-hoja {
+  flex: 0 0 200px;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-borde);
+  border-radius: 16px;
+  background: var(--color-fondo);
+  box-shadow: var(--sombra-suave);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agenda-hoja:hover,
+.agenda-hoja:focus-visible {
+  outline: 2px solid var(--color-principal);
+  outline-offset: 2px;
+}
+
+.agenda-hoja-fecha {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 16px;
+  background: var(--color-principal);
+  color: #ffffff;
+}
+
+.agenda-hoja-fecha span:first-child {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.agenda-hoja-fecha strong {
+  font-size: 2.1rem;
+  line-height: 1;
+}
+
+.agenda-hoja-fecha span:last-child {
+  font-size: 0.82rem;
+}
+
+.agenda-hoja-datos {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+}
+
+.agenda-hoja-sala,
+.agenda-hoja-cupo {
+  font-size: 0.82rem;
+  color: var(--color-texto-secundario);
+}
+
+.agenda-hoja-linea {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e7e1d7;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.agenda-hoja-cupo {
+  font-weight: 600;
+}
+
+.agenda-hoja-llena {
+  color: var(--color-exito);
+}
+
+.agenda-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.agenda-espacios {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.agenda-espacios li {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--color-borde);
+  border-radius: 12px;
+}
+
+.agenda-espacios strong {
+  color: var(--color-principal);
+}
+
+.agenda-espacio-libre {
+  background: #ece7df;
+  color: var(--color-texto-secundario);
+}
+
+.conferencias-tabla .mensaje-error {
+  margin: 6px 0 0;
+}
