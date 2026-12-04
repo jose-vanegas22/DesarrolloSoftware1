@@ -9,3 +9,5 @@ export const deleteSesion = (id) => api.delete(`/sesiones/${id}/`);
 export const moverPonencia = (id, sesion) => api.post(`/ponencias/${id}/mover/`, { sesion });
 export const retirarPonencia = (id) => api.delete(`/ponencias/${id}/`);
 export const getAgenda = (eventoId, filtros) => api.get(`/agenda/${eventoId}/`, { params: filtros });
+export const publicarAgenda = (eventoId) => api.post(`/agenda/${eventoId}/publicacion/`);
+export const despublicarAgenda = (eventoId) => api.delete(`/agenda/${eventoId}/publicacion/`);
