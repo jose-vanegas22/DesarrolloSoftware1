@@ -1,17 +1,24 @@
-from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
+from django.db.models import Prefetch
+from django.shortcuts import get_object_or_404
+from django.utils.dateparse import parse_date
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, extend_schema_view
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.views import APIView
 from apps.articulos.models import Articulo
+from apps.eventos.models import Evento
+from apps.usuarios.permissions import es_gestor, obtener_rol_activo
 from .models import Ponencia, Sesion
 from .permissions import PermisoSesiones
 from .serializers import (
     AsignarPonenciaSerializer, ArticuloPorAsignarSerializer, MoverPonenciaSerializer,
-    PonenciaSerializer, SesionSerializer,
+    PonenciaSerializer, SesionAgendaSerializer, SesionSerializer,
 )
 from .services import asignar_ponencia, mover_ponencia
+
 
 
 @extend_schema_view(
@@ -113,3 +120,55 @@ class PonenciaViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
         serializer.is_valid(raise_exception=True)
         nueva = mover_ponencia(ponencia, serializer.validated_data['sesion'])
         return Response(PonenciaSerializer(nueva).data)
+
+
+
+
+# HU-26: agenda de una conferencia para consultar. Los autores solo la ven publicada.
+class AgendaView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        summary='Consultar la agenda de una conferencia',
+        description='Cualquier rol con sesión. Los autores solo la ven si está publicada; el administrador y el '
+                    'comité la ven siempre. Sesiones ordenadas por fecha y hora, con sus ponencias. Los artículos '
+                    'deshabilitados no aparecen. Filtros opcionales: fecha (AAAA-MM-DD), sala y linea_tematica.',
+        parameters=[
+            OpenApiParameter('fecha', str, description='Fecha AAAA-MM-DD'),
+            OpenApiParameter('sala', int, description='Id de la sala'),
+            OpenApiParameter('linea_tematica', str, enum=Articulo.LineaTematica.values),
+        ],
+        responses={200: OpenApiResponse(description='conferencia y sesiones con sus ponencias')},
+    )
+    def get(self, request, evento_id):
+        evento = get_object_or_404(Evento, pk=evento_id, activo=True)
+        if obtener_rol_activo(request) is None:
+            raise PermissionDenied('Debes elegir un rol para consultar la agenda.')
+        if not evento.agenda_publicada and not es_gestor(request):
+            raise PermissionDenied('La agenda de esta conferencia todavía no está publicada.')
+
+        ponencias = (
+            Ponencia.objects.filter(articulo__activo=True)  # Los deshabilitados no aparecen
+            .select_related('articulo').prefetch_related('articulo__autores')
+        )
+        sesiones = evento.sesiones.select_related('sala').prefetch_related(Prefetch('ponencias', queryset=ponencias))
+
+        params = request.query_params
+        try:
+            fecha = parse_date(params.get('fecha', ''))
+        except ValueError:  # Una fecha imposible, como 2026-02-31, se ignora
+            fecha = None
+        if fecha:
+            sesiones = sesiones.filter(fecha=fecha)
+        if params.get('sala', '').isdigit():
+            sesiones = sesiones.filter(sala_id=params['sala'])
+        if params.get('linea_tematica') in Articulo.LineaTematica.values:
+            sesiones = sesiones.filter(linea_tematica=params['linea_tematica'])
+
+        return Response({
+            'conferencia': {
+                'id': evento.id, 'nombre': evento.nombre, 'fecha_inicio': evento.fecha_inicio,
+                'fecha_fin': evento.fecha_fin, 'agenda_publicada': evento.agenda_publicada,
+            },
+            'sesiones': SesionAgendaSerializer(sesiones, many=True).data,
+        })
