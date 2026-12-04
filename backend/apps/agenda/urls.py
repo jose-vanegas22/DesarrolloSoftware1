@@ -1,8 +1,12 @@
+from django.urls import path
 from rest_framework.routers import SimpleRouter
-from .views import PonenciaViewSet, SesionViewSet
+from .views import AgendaView, PonenciaViewSet, SesionViewSet
 
 router = SimpleRouter()
 router.register('sesiones', SesionViewSet, basename='sesion')
 router.register('ponencias', PonenciaViewSet)
 
-urlpatterns = router.urls
+urlpatterns = [
+    path('agenda/<int:evento_id>/', AgendaView.as_view(), name='agenda'),
+    *router.urls,
+]

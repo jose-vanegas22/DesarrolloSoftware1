@@ -8,3 +8,4 @@ export const updateSesion = (id, datos) => api.patch(`/sesiones/${id}/`, datos);
 export const deleteSesion = (id) => api.delete(`/sesiones/${id}/`);
 export const moverPonencia = (id, sesion) => api.post(`/ponencias/${id}/mover/`, { sesion });
 export const retirarPonencia = (id) => api.delete(`/ponencias/${id}/`);
+export const getAgenda = (eventoId, filtros) => api.get(`/agenda/${eventoId}/`, { params: filtros });

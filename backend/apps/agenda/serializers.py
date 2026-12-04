@@ -84,3 +84,28 @@ class SesionSerializer(serializers.ModelSerializer):
         sesion = super().update(instance, validated_data)
         reubicar_ponencias(sesion)  # Si cambio el horario o la fecha, las ponencias se corren con la sesion
         return sesion
+
+
+    
+# HU-26: lo que se muestra al consultar la agenda. Solo nombres de autores, nunca correos.
+class PonenciaAgendaSerializer(serializers.ModelSerializer):
+    titulo = serializers.CharField(source='articulo.titulo')
+    autores = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Ponencia
+        fields = ['id', 'titulo', 'autores', 'hora_inicio', 'hora_fin']
+
+    def get_autores(self, ponencia) -> list[str]:
+        return [autor.nombre for autor in ponencia.articulo.autores.all()]
+
+
+class SesionAgendaSerializer(serializers.ModelSerializer):
+    sala_nombre = serializers.CharField(source='sala.nombre')
+    linea_tematica_nombre = serializers.CharField(source='get_linea_tematica_display')
+    ponencias = PonenciaAgendaSerializer(many=True)
+
+    class Meta:
+        model = Sesion
+        fields = ['id', 'fecha', 'hora_inicio', 'hora_fin', 'sala', 'sala_nombre',
+                  'linea_tematica', 'linea_tematica_nombre', 'ponencias']

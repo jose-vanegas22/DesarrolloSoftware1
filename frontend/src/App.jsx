@@ -9,6 +9,7 @@ import UsuariosPage from "./pages/usuarios/UsuariosPage";
 import ConferenciasPage from "./pages/conferencias/ConferenciasPage";
 import SalasPage from "./pages/salas/SalasPage";
 import SesionesPage from "./pages/agenda/SesionesPage";
+import AgendaConsultaPage from "./pages/agenda/AgendaConsultarPage";
 import PostularArticuloPage from "./pages/articulos/PostularArticuloPage";
 import ArticulosPage from "./pages/articulos/ArticulosPage";
 import ArticuloDetallePage from "./pages/articulos/ArticuloDetallePage";
@@ -67,6 +68,7 @@ export default function App() {
               </RutaProtegida>
             }
           />
+          <Route path="/conferencias/:id/agenda" element={<AgendaConsultaPage />} />
           <Route path="/articulos" element={<ArticulosPage />} />
           <Route path="/articulos/:id" element={<ArticuloDetallePage />} />
           <Route path="/articulos/:id/revisores" element={<RutaProtegida roles={["comite"]}>

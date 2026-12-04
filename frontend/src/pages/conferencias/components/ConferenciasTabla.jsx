@@ -33,8 +33,8 @@ export default function ConferenciasTabla({ conferencias, onEditar, onFechas, es
               </td>
               {esAutor && (
                 <td className="conferencias-acciones">
-                  {conferencia.postulacion_abierta && (
-                    <div className="conferencias-botones">
+                  <div className="conferencias-botones">
+                    {conferencia.postulacion_abierta && (
                       <Link
                         className="boton boton-secundario"
                         aria-label={`Postular artículo a ${conferencia.nombre}`}
@@ -42,8 +42,17 @@ export default function ConferenciasTabla({ conferencias, onEditar, onFechas, es
                       >
                         Postular artículo
                       </Link>
-                    </div>
-                  )}
+                    )}
+                    {conferencia.agenda_publicada && (
+                      <Link
+                        className="boton boton-secundario"
+                        aria-label={`Ver la agenda de ${conferencia.nombre}`}
+                        to={`/conferencias/${conferencia.id}/agenda`}
+                      >
+                        Ver agenda
+                      </Link>
+                    )}
+                  </div>
                 </td>
               )}
               {onEditar && (
@@ -71,6 +80,14 @@ export default function ConferenciasTabla({ conferencias, onEditar, onFechas, es
                       to={`/conferencias/${conferencia.id}/sesiones`}
                     >
                       Sesiones
+                    </Link>
+
+                    <Link
+                      className="boton boton-secundario"
+                      aria-label={`Ver la agenda de ${conferencia.nombre}`}
+                      to={`/conferencias/${conferencia.id}/agenda`}
+                    >
+                      Agenda
                     </Link>
 
                   </div>

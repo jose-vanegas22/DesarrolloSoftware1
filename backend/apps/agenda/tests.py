@@ -6,7 +6,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from apps.eventos.models import Evento
 from apps.salas.models import Sala
 from apps.usuarios.models import Usuario
-from apps.articulos.models import Articulo
+from apps.articulos.models import Articulo, Autor
 from .models import Ponencia, Sesion
 
 
@@ -358,3 +358,100 @@ class PonenciasTests(APITestCase):
         self.client.force_authenticate(user=self.autor, token={'rol_activo': 'autor'})
 
         self.assertEqual(self.editar(self.sesion, hora_fin='11:15').status_code, status.HTTP_403_FORBIDDEN)
+
+
+
+# HU-26 (SCRUM-37): consultar la agenda
+class ConsultarAgendaTests(APITestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        hoy = timezone.localdate()
+        cls.evento = Evento.objects.create(
+            nombre='Conferencia', fecha_inicio=hoy + timedelta(days=30), fecha_fin=hoy + timedelta(days=34),
+        )
+        cls.dia_1 = cls.evento.fecha_inicio
+        cls.dia_2 = cls.dia_1 + timedelta(days=1)
+        sala_1 = Sala.objects.create(nombre='Sala 1', capacidad=40)
+        cls.sala_2 = Sala.objects.create(nombre='Sala 2', capacidad=40)
+        cls.sesion_9 = cls.crear_sesion(sala_1, 'sistemas_software', cls.dia_1, '09:00', '10:30')
+        cls.sesion_8 = cls.crear_sesion(cls.sala_2, 'sistemas_inteligentes', cls.dia_1, '08:00', '08:45')
+        cls.sesion_dia_2 = cls.crear_sesion(sala_1, 'software_practica', cls.dia_2, '09:00', '09:45')
+
+        cls.comite = Usuario.objects.create_user('comite@correo.com', es_comite=True)
+        cls.autor = Usuario.objects.create_user('autor@correo.com', es_autor=True)
+
+        cls.articulo = cls.crear_articulo('Articulo visible', ['Ana Autora', 'Carlos Coautor'])
+        Ponencia.objects.create(sesion=cls.sesion_9, articulo=cls.articulo, hora_inicio='09:00', hora_fin='09:45')
+        deshabilitado = cls.crear_articulo('Articulo deshabilitado', ['Bea Autora'])
+        Ponencia.objects.create(sesion=cls.sesion_9, articulo=deshabilitado, hora_inicio='09:45', hora_fin='10:30')
+        Articulo.objects.filter(pk=deshabilitado.pk).update(activo=False)
+
+    @classmethod
+    def crear_sesion(cls, sala, linea, fecha, inicio, fin):
+        return Sesion.objects.create(
+            evento=cls.evento, sala=sala, linea_tematica=linea, fecha=fecha, hora_inicio=inicio, hora_fin=fin,
+        )
+
+    @classmethod
+    def crear_articulo(cls, titulo, autores):
+        articulo = Articulo.objects.create(
+            evento=cls.evento, autor_responsable=cls.autor, titulo=titulo, resumen='Resumen',
+            palabras_clave='prueba', linea_tematica='sistemas_software', estado='aceptado',
+        )
+        for indice, nombre in enumerate(autores):
+            Autor.objects.create(articulo=articulo, nombre=nombre, afiliacion='Univalle', correo=f'a{indice}{articulo.pk}@correo.com')
+        return articulo
+
+    def consultar(self, usuario, rol, **filtros):
+        self.client.force_authenticate(user=usuario, token={'rol_activo': rol})
+        return self.client.get(f'/api/agenda/{self.evento.id}/', filtros)
+
+    def publicar(self):
+        Evento.objects.filter(pk=self.evento.pk).update(agenda_publicada=True)
+
+    def test_comite_ve_la_agenda_ordenada_aunque_no_este_publicada(self):
+        respuesta = self.consultar(self.comite, 'comite')
+
+        self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [sesion['id'] for sesion in respuesta.data['sesiones']],
+            [self.sesion_8.id, self.sesion_9.id, self.sesion_dia_2.id],
+        )
+
+    def test_autor_no_ve_la_agenda_sin_publicar(self):
+        respuesta = self.consultar(self.autor, 'autor')
+
+        self.assertEqual(respuesta.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_autor_ve_la_agenda_publicada(self):
+        self.publicar()
+
+        respuesta = self.consultar(self.autor, 'autor')
+
+        self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
+
+    def test_cada_ponencia_muestra_titulo_autores_y_horario_sin_deshabilitados(self):
+        sesion = self.consultar(self.comite, 'comite').data['sesiones'][1]  # La de las 9:00
+
+        self.assertEqual(len(sesion['ponencias']), 1)  # La del articulo deshabilitado no aparece
+        ponencia = sesion['ponencias'][0]
+        self.assertEqual(ponencia['titulo'], 'Articulo visible')
+        self.assertEqual(ponencia['autores'], ['Ana Autora', 'Carlos Coautor'])
+        self.assertEqual((ponencia['hora_inicio'], ponencia['hora_fin']), ('09:00:00', '09:45:00'))
+
+    def test_filtra_por_fecha_sala_y_linea(self):
+        casos = [
+            ({'fecha': str(self.dia_2)}, [self.sesion_dia_2.id]),
+            ({'sala': self.sala_2.id}, [self.sesion_8.id]),
+            ({'linea_tematica': 'sistemas_software'}, [self.sesion_9.id]),
+        ]
+        for filtros, esperadas in casos:
+            with self.subTest(filtros=filtros):
+                respuesta = self.consultar(self.comite, 'comite', **filtros)
+                self.assertEqual([sesion['id'] for sesion in respuesta.data['sesiones']], esperadas)
+
+    def test_sin_sesion_responde_401(self):
+        respuesta = self.client.get(f'/api/agenda/{self.evento.id}/')
+
+        self.assertEqual(respuesta.status_code, status.HTTP_401_UNAUTHORIZED)
