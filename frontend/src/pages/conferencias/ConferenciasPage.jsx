@@ -67,7 +67,15 @@ export default function ConferenciasPage() {
   return (
     <section className="conferencias-pagina">
       <div className="conferencias-encabezado">
-        <h1>Conferencias</h1>
+        <div>
+          <h1>Conferencias</h1>
+          {conferencias.length > 0 && (
+            <p className="conferencias-resumen">
+              {conferencias.length} {conferencias.length === 1 ? "conferencia" : "conferencias"} ·{" "}
+              {conferencias.filter((conferencia) => conferencia.postulacion_abierta).length} con postulación abierta
+            </p>
+          )}
+        </div>
         {esGestor && (
           <button className="boton boton-principal" type="button" onClick={() => setCreando(true)}>
             <Plus size={16} aria-hidden="true" />
