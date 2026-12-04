@@ -1,4 +1,5 @@
 from django.db.models import Prefetch
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils.dateparse import parse_date
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, extend_schema_view
@@ -17,8 +18,7 @@ from .serializers import (
     AsignarPonenciaSerializer, ArticuloPorAsignarSerializer, MoverPonenciaSerializer,
     PonenciaSerializer, SesionAgendaSerializer, SesionSerializer,
 )
-from .services import asignar_ponencia, mover_ponencia
-
+from .services import asignar_ponencia, avisar_cambio_agenda, datos_ponencia, mover_ponencia
 
 
 @extend_schema_view(
@@ -105,6 +105,12 @@ class PonenciaViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
     queryset = Ponencia.objects.select_related('sesion', 'articulo')
     serializer_class = PonenciaSerializer
     permission_classes = [IsAuthenticated, PermisoSesiones]
+
+    def perform_destroy(self, instance):
+        articulo, evento = instance.articulo, instance.sesion.evento
+        antes = datos_ponencia(instance)
+        instance.delete()
+        transaction.on_commit(lambda: avisar_cambio_agenda(articulo, evento, antes))  # HU-32: sin "despues" = retirada
 
     @extend_schema(
         summary='Mover una ponencia a otra sesión',

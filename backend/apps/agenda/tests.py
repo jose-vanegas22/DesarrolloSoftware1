@@ -8,6 +8,9 @@ from apps.salas.models import Sala
 from apps.usuarios.models import Usuario
 from apps.articulos.models import Articulo, Autor
 from .models import Ponencia, Sesion
+from smtplib import SMTPException
+from unittest.mock import patch
+from django.core import mail
 
 
 class SesionesTests(APITestCase):
@@ -528,3 +531,84 @@ class PublicarAgendaTests(APITestCase):
         respuesta = self.client.post(self.url(self.evento))
 
         self.assertEqual(respuesta.status_code, status.HTTP_403_FORBIDDEN)
+
+
+# HU-32 (SCRUM-69): correo a los autores cuando cambia una agenda publicada
+class CorreoCambiosAgendaTests(APITestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        hoy = timezone.localdate()
+        cls.evento = Evento.objects.create(
+            nombre='Conferencia', fecha_inicio=hoy + timedelta(days=30), fecha_fin=hoy + timedelta(days=34),
+            agenda_publicada=True,
+        )
+        dia = cls.evento.fecha_inicio
+        sala_1 = Sala.objects.create(nombre='Sala 1', capacidad=40)
+        cls.sala_2 = Sala.objects.create(nombre='Sala 2', capacidad=40)
+        cls.sesion = Sesion.objects.create(
+            evento=cls.evento, sala=sala_1, linea_tematica='sistemas_software',
+            fecha=dia, hora_inicio='09:00', hora_fin='10:30',
+        )
+        cls.otra_sesion = Sesion.objects.create(
+            evento=cls.evento, sala=cls.sala_2, linea_tematica='sistemas_software',
+            fecha=dia, hora_inicio='11:00', hora_fin='11:45',
+        )
+        cls.comite = Usuario.objects.create_user('comite@correo.com', es_comite=True)
+        autor = Usuario.objects.create_user('autor@correo.com', es_autor=True)
+        cls.articulo = Articulo.objects.create(
+            evento=cls.evento, autor_responsable=autor, titulo='Mi articulo', resumen='Resumen',
+            palabras_clave='prueba', linea_tematica='sistemas_software', estado='aceptado',
+        )
+        Autor.objects.create(articulo=cls.articulo, nombre='Ana Autora', afiliacion='Univalle', correo='autor@correo.com')
+        Autor.objects.create(articulo=cls.articulo, nombre='Carla Coautora', afiliacion='Univalle', correo='coautora@correo.com')
+        cls.ponencia = Ponencia.objects.create(sesion=cls.sesion, articulo=cls.articulo, hora_inicio='09:00', hora_fin='09:45')
+
+    def setUp(self):
+        self.client.force_authenticate(user=self.comite, token={'rol_activo': 'comite'})
+
+    def editar(self, **datos):
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.patch(f'/api/sesiones/{self.sesion.id}/', datos, format='json')
+
+    def test_avisa_a_todos_los_autores_cuando_cambia_el_horario(self):
+        self.editar(hora_inicio='14:00', hora_fin='15:30')
+
+        self.assertEqual(len(mail.outbox), 1)
+        correo = mail.outbox[0]
+        self.assertEqual(set(correo.to), {'autor@correo.com', 'coautora@correo.com'})
+        self.assertIn('Mi articulo', correo.body)
+        self.assertIn('de 09:00 a 09:45, en Sala 1', correo.body)
+        self.assertIn('de 14:00 a 14:45, en Sala 1', correo.body)
+
+    def test_avisa_cuando_cambia_la_sala(self):
+        self.editar(sala=self.sala_2.id)
+
+        self.assertIn('de 09:00 a 09:45, en Sala 2', mail.outbox[0].body)
+
+    def test_avisa_cuando_se_mueve_la_ponencia(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(f'/api/ponencias/{self.ponencia.id}/mover/', {'sesion': self.otra_sesion.id}, format='json')
+
+        self.assertIn('de 11:00 a 11:45, en Sala 2', mail.outbox[0].body)
+
+    def test_avisa_cuando_se_retira_de_la_agenda(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.delete(f'/api/ponencias/{self.ponencia.id}/')
+
+        self.assertIn('se retiró de la agenda', mail.outbox[0].body)
+
+    def test_no_avisa_si_la_agenda_no_esta_publicada(self):
+        Evento.objects.filter(pk=self.evento.pk).update(agenda_publicada=False)
+
+        self.editar(hora_inicio='14:00', hora_fin='15:30')
+
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_el_cambio_se_guarda_si_falla_el_correo(self):
+        with patch('apps.agenda.services.send_mail', side_effect=SMTPException):
+            respuesta = self.editar(hora_inicio='14:00', hora_fin='15:30')
+
+        self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
+        self.ponencia.refresh_from_db()
+        self.assertEqual(self.ponencia.hora_inicio.strftime('%H:%M'), '14:00')
