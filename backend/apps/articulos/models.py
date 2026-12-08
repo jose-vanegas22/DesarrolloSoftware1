@@ -16,6 +16,9 @@ class Articulo(models.Model):
         EN_REVISION = 'en_revision', 'En revisión'
         ACEPTADO = 'aceptado', 'Aceptado'
         RECHAZADO = 'rechazado', 'Rechazado'
+        CORRECCION_AVALADA = 'correccion_avalada', 'Corrección avalada'
+        CORRECCION_NO_AVALADA = 'correccion_no_avalada', 'Corrección no avalada'
+        APROBADO_PUBLICACION = 'aprobado_publicacion', 'Aprobado para publicación'
 
     evento = models.ForeignKey('eventos.Evento', on_delete=models.PROTECT, related_name='articulos') # Evita borrar eventos que tengan articulos asociados
     autor_responsable = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='articulos') # Evita borrar usuarios que tengan articulos asociados
@@ -23,7 +26,7 @@ class Articulo(models.Model):
     resumen = models.TextField()
     palabras_clave = models.CharField(max_length=255)
     linea_tematica = models.CharField(max_length=30, choices=LineaTematica.choices)
-    estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.POSTULADO)
+    estado = models.CharField(max_length=30, choices=Estado.choices, default=Estado.POSTULADO)
     activo = models.BooleanField(default=True)
     creado = models.DateTimeField(auto_now_add=True)
     actualizado = models.DateTimeField(auto_now=True)
