@@ -4,10 +4,20 @@ from django.utils import timezone
 from rest_framework import serializers
 from apps.eventos.models import FechaLimite
 from apps.usuarios.models import Usuario
-from .models import MAX_ARTICULOS_POR_REVISOR, Articulo, AsignacionRevision, Autor, VersionArticulo, Revision
+from .models import MAX_ARTICULOS_POR_REVISOR, Articulo, AsignacionRevision, Autor, AvalCorreccion, VersionArticulo, Revision
 from .services import validar_revisor, validar_plazo_revision
 from rest_framework.exceptions import APIException
 from drf_spectacular.utils import extend_schema_field
+
+class AvalCorreccionSerializer(serializers.ModelSerializer):
+    # El cliente indica el PDF que vio; el servicio exige que siga vigente.
+    version = serializers.IntegerField(source='version_id', min_value=1)
+
+    class Meta:
+        model = AvalCorreccion
+        fields = ['id', 'version', 'decision', 'comentarios', 'creado']
+        read_only_fields = ['id', 'creado']
+
 
 class CoautorSerializer(serializers.ModelSerializer):
     class Meta:

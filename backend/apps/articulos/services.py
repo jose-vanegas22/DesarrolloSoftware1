@@ -3,7 +3,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.eventos.models import FechaLimite
 from apps.usuarios.permissions import obtener_rol_activo
-from .models import Articulo, AsignacionRevision, Revision, VersionArticulo
+from .models import Articulo, AsignacionRevision, AvalCorreccion, Revision, VersionArticulo
 import logging
 from smtplib import SMTPException
 from django.conf import settings
@@ -48,6 +48,41 @@ def validar_revisor(request, articulo):
     if articulo.autor_responsable_id == request.user.pk or articulo.autores.filter(correo__iexact=request.user.correo).exists():
         raise PermissionDenied('No puedes evaluar un artículo del que eres autor.')
     return asignacion
+
+
+@transaction.atomic
+def registrar_aval_correccion(request, articulo, datos):
+    # Todos los votos de un articulo se serializan hasta guardar su resultado.
+    articulo = Articulo.objects.select_for_update().select_related('evento').get(pk=articulo.pk, activo=True)
+    asignacion = validar_revisor(request, articulo)
+    if not request.user.activo or not articulo.evento.activo:
+        raise PermissionDenied('El revisor y la conferencia deben estar activos.')
+    if articulo.asignaciones_revision.count() != 3:
+        raise ValidationError('El articulo debe tener exactamente tres revisores asignados.')
+    if articulo.estado not in (
+        Articulo.Estado.ACEPTADO, Articulo.Estado.CORRECCION_AVALADA,
+        Articulo.Estado.CORRECCION_NO_AVALADA,
+    ):
+        raise ValidationError('El articulo no esta en la etapa de aval de correccion.')
+    version = articulo.versiones.filter(tipo=VersionArticulo.Tipo.CORREGIDA).order_by('creado', 'id').last()
+    if version is None or not version.archivo:
+        raise ValidationError('El articulo no tiene una version corregida entregada.')
+    if datos['version_id'] != version.pk:
+        raise ValidationError({'version': 'Debes evaluar la version corregida vigente de este articulo.'})
+    if AvalCorreccion.objects.filter(asignacion=asignacion, version=version).exists():
+        raise ValidationError('Ya registraste el aval de esta version corregida.')
+    aval = AvalCorreccion.objects.create(asignacion=asignacion, **datos)
+    decisiones = list(version.avales.values_list('decision', flat=True))
+    if decisiones.count(AvalCorreccion.Decision.AVALA) >= 2:
+        estado = Articulo.Estado.CORRECCION_AVALADA
+    elif decisiones.count(AvalCorreccion.Decision.NO_AVALA) >= 2:
+        estado = Articulo.Estado.CORRECCION_NO_AVALADA
+    else:
+        estado = Articulo.Estado.ACEPTADO
+    if articulo.estado != estado:
+        articulo.estado = estado
+        articulo.save(update_fields=['estado', 'actualizado'])
+    return aval
 
 
 def validar_plazo_revision(articulo):

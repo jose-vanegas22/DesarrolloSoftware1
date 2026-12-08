@@ -113,3 +113,22 @@ class Revision(models.Model):
 
     def __str__(self):
         return f'{self.asignacion} - {self.get_decision_display()}'
+
+
+# HU-62: conserva el aval de cada entrega sin modificar la revision inicial.
+class AvalCorreccion(models.Model):
+    class Decision(models.TextChoices):
+        AVALA = 'avala', 'Avala'
+        NO_AVALA = 'no_avala', 'No avala'
+
+    asignacion = models.ForeignKey(AsignacionRevision, on_delete=models.PROTECT, related_name='avales')
+    version = models.ForeignKey(VersionArticulo, on_delete=models.PROTECT, related_name='avales')
+    decision = models.CharField(max_length=10, choices=Decision.choices)
+    comentarios = models.TextField()
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['creado', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['asignacion', 'version'], name='aval_unico_por_asignacion_version'),
+        ]
