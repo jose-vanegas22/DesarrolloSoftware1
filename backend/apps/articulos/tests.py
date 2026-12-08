@@ -1,14 +1,17 @@
 from datetime import timedelta
+from concurrent.futures import ThreadPoolExecutor
 from itertools import product
+from threading import Barrier
 from unittest.mock import patch
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connections, transaction
+from django.test import skipUnlessDBFeature
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase, APITransactionTestCase
 from rest_framework_simplejwt.tokens import RefreshToken
 from apps.eventos.models import Evento, FechaLimite
 from apps.usuarios.models import Usuario
-from .models import Articulo, AsignacionRevision, Autor, Revision, VersionArticulo
+from .models import Articulo, AsignacionRevision, Autor, AvalCorreccion, Revision, VersionArticulo
 from .services import calcular_resultado
 from smtplib import SMTPException
 from django.core import mail
@@ -587,3 +590,250 @@ class FiltroConferenciaTests(APITestCase):
 
     def test_valor_invalido_no_falla(self):
         self.assertEqual(len(self.titulos({'evento': 'abc'})), 3)
+
+
+# HU-62: integracion de API, permisos, persistencia y mayoria por version.
+class AvalCorreccionTests(APITestCase):
+    def setUp(self):
+        self.autor = Usuario.objects.create_user('autor@aval.test', es_autor=True)
+        self.revisores = [Usuario.objects.create_user(f'r{i}@aval.test', es_comite=True) for i in range(3)]
+        hoy = timezone.localdate()
+        self.evento = Evento.objects.create(nombre='Conferencia aval', fecha_inicio=hoy, fecha_fin=hoy)
+        self.articulo = Articulo.objects.create(
+            evento=self.evento, autor_responsable=self.autor, titulo='Correccion',
+            resumen='Resumen', palabras_clave='pruebas', linea_tematica='sistemas_software', estado='aceptado',
+        )
+        self.inicial = VersionArticulo.objects.create(articulo=self.articulo, tipo='inicial', archivo='inicial.pdf')
+        self.version = VersionArticulo.objects.create(articulo=self.articulo, tipo='corregida', archivo='corregida.pdf')
+        self.asignaciones = [AsignacionRevision.objects.create(articulo=self.articulo, revisor=u) for u in self.revisores]
+        # El aval debe coexistir con las evaluaciones iniciales ya registradas.
+        for a in self.asignaciones:
+            Revision.objects.create(asignacion=a, version=self.inicial, decision='aceptar', comentarios='Inicial aceptada')
+        self.url = f'/api/articulos/{self.articulo.pk}/aval-correccion/'
+        self.consulta = f'/api/articulos/{self.articulo.pk}/avales-correccion/'
+        self.datos = {'version': self.version.pk, 'decision': 'avala', 'comentarios': 'Correcciones atendidas'}
+        self.autenticar(self.revisores[0])
+
+    def autenticar(self, usuario, rol='comite'):
+        token = RefreshToken.for_user(usuario).access_token
+        token['rol_activo'] = rol
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+
+    def votar(self, indice, decision='avala', **datos):
+        self.autenticar(self.revisores[indice])
+        return self.client.post(self.url, {**self.datos, 'decision': decision, **datos}, format='json')
+
+    def test_guarda_version_comentario_fecha_y_revisor_del_token(self):
+        respuesta = self.votar(0, asignacion=self.asignaciones[1].pk, revisor=self.revisores[1].pk)
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+        aval = AvalCorreccion.objects.get()
+        self.assertEqual(aval.asignacion, self.asignaciones[0])
+        self.assertEqual(aval.version, self.version)
+        self.assertEqual(aval.comentarios, self.datos['comentarios'])
+        self.assertIsNotNone(aval.creado)
+        self.assertEqual(Revision.objects.count(), 3)
+        self.assertEqual(set(respuesta.data), {'id', 'version', 'decision', 'comentarios', 'creado'})
+
+    def test_mayoria_en_las_ocho_combinaciones_y_tercer_voto(self):
+        for votos in product(('avala', 'no_avala'), repeat=3):
+            with self.subTest(votos=votos):
+                AvalCorreccion.objects.all().delete()
+                self.articulo.estado = 'aceptado'
+                self.articulo.save()
+                for i, voto in enumerate(votos):
+                    self.assertEqual(self.votar(i, voto).status_code, 201)
+                    self.articulo.refresh_from_db()
+                    emitidos = votos[:i + 1]
+                    esperado = ('correccion_avalada' if emitidos.count('avala') >= 2 else
+                                'correccion_no_avalada' if emitidos.count('no_avala') >= 2 else 'aceptado')
+                    self.assertEqual(self.articulo.estado, esperado)
+
+    def test_no_permite_duplicar_ni_cambiar_un_voto(self):
+        self.assertEqual(self.votar(0).status_code, 201)
+        self.assertEqual(self.votar(0, 'no_avala').status_code, 400)
+        self.assertEqual(AvalCorreccion.objects.count(), 1)
+        self.assertEqual(AvalCorreccion.objects.get().decision, 'avala')
+
+    def test_restriccion_de_base_impide_duplicados(self):
+        self.votar(0)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            AvalCorreccion.objects.create(asignacion=self.asignaciones[0], version=self.version,
+                                          decision='no_avala', comentarios='Duplicado')
+
+    def test_valida_decision_comentario_y_version(self):
+        casos = [dict(self.datos, decision='aceptar'), dict(self.datos, comentarios='  '),
+                 dict(self.datos, version=0), dict(self.datos, version='texto')]
+        casos += [{k: v for k, v in self.datos.items() if k != campo} for campo in self.datos]
+        for datos in casos:
+            with self.subTest(datos=datos):
+                self.assertEqual(self.client.post(self.url, datos, format='json').status_code, 400)
+        self.assertFalse(AvalCorreccion.objects.exists())
+
+    def test_exige_sesion_y_rol_activo_comite(self):
+        self.client.credentials()
+        self.assertEqual(self.client.post(self.url, self.datos).status_code, 401)
+        self.assertEqual(self.client.get(self.consulta).status_code, 401)
+        self.revisores[0].es_autor = True
+        self.revisores[0].save()
+        self.autenticar(self.revisores[0], 'autor')
+        self.assertEqual(self.client.post(self.url, self.datos).status_code, 403)
+        admin = Usuario.objects.create_user('admin@aval.test', es_administrador=True)
+        self.autenticar(admin, 'administrador')
+        self.assertEqual(self.client.post(self.url, self.datos).status_code, 403)
+        self.assertFalse(AvalCorreccion.objects.exists())
+
+    def test_rechaza_revisor_no_asignado(self):
+        otro = Usuario.objects.create_user('otro@aval.test', es_comite=True)
+        self.autenticar(otro)
+        self.assertEqual(self.client.post(self.url, self.datos).status_code, 403)
+        self.assertFalse(AvalCorreccion.objects.exists())
+
+    def test_rechaza_autor_y_coautor_aunque_esten_asignados(self):
+        for responsable in (True, False):
+            with self.subTest(responsable=responsable):
+                self.articulo.autor_responsable = self.revisores[0] if responsable else self.autor
+                self.articulo.save()
+                if not responsable:
+                    Autor.objects.create(articulo=self.articulo, nombre='Coautor', afiliacion='Universidad',
+                                         correo=self.revisores[0].correo.upper())
+                self.assertEqual(self.votar(0).status_code, 403)
+        self.assertFalse(AvalCorreccion.objects.exists())
+
+    def test_exige_tres_revisores(self):
+        Revision.objects.filter(asignacion=self.asignaciones[2]).delete()
+        self.asignaciones[2].delete()
+        self.assertEqual(self.votar(0).status_code, 400)
+        self.assertFalse(AvalCorreccion.objects.exists())
+
+    def test_rechaza_articulo_fuera_de_la_etapa(self):
+        for estado in ('postulado', 'en_revision', 'rechazado', 'aprobado_publicacion'):
+            with self.subTest(estado=estado):
+                self.articulo.estado = estado
+                self.articulo.save()
+                self.assertEqual(self.votar(0).status_code, 400)
+        self.assertFalse(AvalCorreccion.objects.exists())
+
+    def test_rechaza_conferencia_inactiva_y_articulo_deshabilitado(self):
+        self.evento.activo = False
+        self.evento.save()
+        self.assertEqual(self.votar(0).status_code, 403)
+        self.articulo.activo = False
+        self.articulo.save()
+        self.assertEqual(self.votar(0).status_code, 404)
+        self.assertEqual(self.client.get(self.consulta).status_code, 404)
+
+    def test_rechaza_sin_corregida_y_pdf_vacio(self):
+        self.version.archivo = ''
+        self.version.save()
+        self.assertEqual(self.votar(0).status_code, 400)
+        self.version.delete()
+        self.assertEqual(self.votar(0).status_code, 400)
+        self.assertFalse(AvalCorreccion.objects.exists())
+
+    def test_rechaza_version_inicial_final_ajena_o_inexistente(self):
+        ajeno = Articulo.objects.create(evento=self.evento, autor_responsable=self.autor, titulo='Ajeno',
+                                       resumen='Resumen', palabras_clave='test', linea_tematica='sistemas_software')
+        version_ajena = VersionArticulo.objects.create(articulo=ajeno, tipo='corregida', archivo='ajena.pdf')
+        final = VersionArticulo.objects.create(articulo=self.articulo, tipo='final', archivo='final.pdf')
+        for pk in (self.inicial.pk, final.pk, version_ajena.pk, 999999):
+            with self.subTest(version=pk):
+                self.assertEqual(self.votar(0, version=pk).status_code, 400)
+        self.assertFalse(AvalCorreccion.objects.exists())
+
+    def test_nueva_entrega_conserva_historial_y_no_mezcla_votos(self):
+        self.votar(0)
+        self.votar(1)
+        nueva = VersionArticulo.objects.create(articulo=self.articulo, tipo='corregida', archivo='nueva.pdf')
+        self.assertEqual(self.votar(2).status_code, 400)  # Pantalla con PDF anterior.
+        self.assertEqual(self.votar(0, version=nueva.pk).status_code, 201)
+        self.articulo.refresh_from_db()
+        self.assertEqual(self.articulo.estado, 'aceptado')
+        self.assertEqual(self.version.avales.count(), 2)
+        self.assertEqual(nueva.avales.count(), 1)
+        self.autenticar(self.autor, 'autor')
+        respuesta = self.client.get(self.consulta)
+        self.assertEqual(len(respuesta.data), 1)
+        self.assertEqual(respuesta.data[0]['version'], nueva.pk)
+
+    def test_autor_consulta_resultado_y_comentarios_sin_identidades(self):
+        self.votar(0)
+        self.votar(1)
+        self.autenticar(self.autor, 'autor')
+        respuesta = self.client.get(self.consulta)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(len(respuesta.data), 2)
+        for dato in respuesta.data:
+            self.assertEqual(set(dato), {'id', 'version', 'decision', 'comentarios', 'creado'})
+        detalle = self.client.get(f'/api/articulos/{self.articulo.pk}/')
+        self.assertEqual(detalle.data['estado'], 'correccion_avalada')
+        otro = Usuario.objects.create_user('ajeno@aval.test', es_autor=True)
+        self.autenticar(otro, 'autor')
+        self.assertEqual(self.client.get(self.consulta).status_code, 404)
+
+    def test_oculta_votos_hasta_que_revisor_entregue_su_aval(self):
+        self.votar(0)
+        self.autenticar(self.revisores[1])
+        self.assertEqual(self.client.get(self.consulta).status_code, 403)
+        self.votar(1)
+        self.assertEqual(len(self.client.get(self.consulta).data), 2)
+
+    def test_autor_sin_corregida_consulta_lista_vacia(self):
+        self.version.delete()
+        self.autenticar(self.autor, 'autor')
+        self.assertEqual(self.client.get(self.consulta).data, [])
+
+    def test_todos_los_estados_caben_y_se_muestran_en_resumen(self):
+        self.autenticar(self.autor, 'autor')
+        for estado in Articulo.Estado.values:
+            with self.subTest(estado=estado):
+                self.articulo.estado = estado
+                self.articulo.full_clean()
+                self.articulo.save()
+                respuesta = self.client.get('/api/articulos/resumen/')
+                self.assertEqual(respuesta.status_code, 200)
+                self.assertEqual(respuesta.data['totales'][estado], 1)
+
+
+class AvalCorreccionConcurrenteTests(APITransactionTestCase):
+    @skipUnlessDBFeature('has_select_for_update')
+    def test_votos_simultaneos_conservan_mayoria_y_rechazan_duplicado(self):
+        autor = Usuario.objects.create_user('autor@concurrencia.test', es_autor=True)
+        revisores = [Usuario.objects.create_user(f'r{i}@concurrencia.test', es_comite=True) for i in range(3)]
+        hoy = timezone.localdate()
+        evento = Evento.objects.create(nombre='Concurrencia', fecha_inicio=hoy, fecha_fin=hoy)
+        articulo = Articulo.objects.create(
+            evento=evento, autor_responsable=autor, titulo='Aval concurrente',
+            resumen='Resumen', palabras_clave='pruebas', linea_tematica='sistemas_software', estado='aceptado',
+        )
+        version = VersionArticulo.objects.create(articulo=articulo, tipo='corregida', archivo='corregida.pdf')
+        for usuario in revisores:
+            AsignacionRevision.objects.create(articulo=articulo, revisor=usuario)
+        url = f'/api/articulos/{articulo.pk}/aval-correccion/'
+        datos = {'version': version.pk, 'decision': 'avala', 'comentarios': 'Correccion atendida'}
+
+        for indices, codigos, estado in (
+            ((0, 1), [201, 201], 'correccion_avalada'),
+            ((0, 0), [201, 400], 'aceptado'),
+        ):
+            with self.subTest(revisores=indices):
+                AvalCorreccion.objects.all().delete()
+                articulo.estado = 'aceptado'
+                articulo.save()
+                barrera = Barrier(2, timeout=10)
+
+                def votar(indice):
+                    # Cada hilo usa su propia conexion y peticion HTTP.
+                    try:
+                        cliente = APIClient()
+                        cliente.force_authenticate(user=revisores[indice], token={'rol_activo': 'comite'})
+                        barrera.wait()
+                        return cliente.post(url, datos, format='json').status_code
+                    finally:
+                        connections.close_all()
+
+                with ThreadPoolExecutor(max_workers=2) as ejecutor:
+                    respuestas = list(ejecutor.map(votar, indices))
+                self.assertEqual(sorted(respuestas), codigos)
+                self.assertEqual(AvalCorreccion.objects.count(), codigos.count(201))
+                articulo.refresh_from_db()
+                self.assertEqual(articulo.estado, estado)
