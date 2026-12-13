@@ -948,3 +948,120 @@ class EntregarVersionCorregidaTests(APITestCase):
         self.articulo.refresh_from_db()
         self.assertEqual(self.articulo.estado, 'correccion_no_avalada')
         self.assertFalse(self.articulo.versiones.exists())
+
+
+class EntregarVersionFinalTests(APITestCase):
+    def setUp(self):
+        self.autor = Usuario.objects.create_user('autor@final.test', es_autor=True, es_comite=True)
+        hoy = timezone.localdate()
+        self.evento = Evento.objects.create(nombre='Conferencia', fecha_inicio=hoy, fecha_fin=hoy)
+        self.limite = FechaLimite.objects.create(
+            evento=self.evento, etapa=FechaLimite.Etapa.VERSION_FINAL, fecha=timezone.now() + timedelta(days=1),
+        )
+        self.articulo = Articulo.objects.create(evento=self.evento, autor_responsable=self.autor, titulo='Articulo',
+                                               linea_tematica='sistemas_software', estado='correccion_avalada')
+        self.corregida = self.articulo.versiones.create(tipo='corregida', archivo='corregida.pdf')
+        for i in range(3):
+            revisor = Usuario.objects.create_user(f'r{i}@final.test', es_comite=True)
+            asignacion = AsignacionRevision.objects.create(articulo=self.articulo, revisor=revisor)
+            if i < 2:
+                AvalCorreccion.objects.create(asignacion=asignacion, version=self.corregida,
+                                             decision='avala', comentarios='Conforme')
+        self.url = f'/api/articulos/{self.articulo.pk}/version-final/'
+        self.client.force_authenticate(user=self.autor, token={'rol_activo': 'autor'})
+        self.pdfs = {}
+        for campo in ('archivo', 'cesion_copyright'):
+            pdf = BytesIO()
+            escritor = PdfWriter()
+            escritor.add_blank_page(width=300, height=400)
+            escritor.add_metadata({'/Title': campo})
+            escritor.write(pdf)
+            self.pdfs[campo] = pdf.getvalue()
+
+    def entregar(self, **cambios):
+        datos = {campo: SimpleUploadedFile('documento.pdf', contenido)
+                 for campo, contenido in {**self.pdfs, **cambios}.items() if contenido is not None}
+        return self.client.post(self.url, datos, format='multipart')
+
+    def test_registra_ambos_archivos_y_conserva_el_historial(self):
+        respuesta = self.entregar()
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+        self.assertEqual(respuesta.data['tipo'], 'final')
+        version = self.articulo.versiones.get(pk=respuesta.data['id'])
+        self.assertNotEqual(version.archivo.name, version.cesion_copyright.name)
+        for campo, contenido in self.pdfs.items():
+            with getattr(version, campo).open('rb') as pdf:
+                self.assertEqual(pdf.read(), contenido)
+        self.assertTrue(self.articulo.versiones.filter(pk=self.corregida.pk).exists())
+        self.assertEqual(self.entregar().status_code, 400)
+        self.assertEqual(self.articulo.versiones.filter(tipo='final').count(), 1)
+        self.articulo.refresh_from_db()
+        self.assertEqual(self.articulo.estado, 'correccion_avalada')
+
+    def test_ambos_pdf_son_obligatorios_validos_y_tienen_limite_individual(self):
+        for campo in self.pdfs:
+            for contenido in (None, b'%PDF-1.7\narchivo truncado', bytes(10 * 1024 * 1024 + 1)):
+                with self.subTest(campo=campo, longitud=len(contenido or b'')):
+                    respuesta = self.entregar(**{campo: contenido})
+                    self.assertEqual(respuesta.status_code, 400)
+                    self.assertIn(campo, respuesta.data)
+        self.assertFalse(self.articulo.versiones.filter(tipo='final').exists())
+
+    def test_exige_aval_en_la_corregida_vigente(self):
+        self.articulo.estado = 'aceptado'
+        self.articulo.save()
+        self.assertEqual(self.entregar().status_code, 400)
+        self.articulo.estado = 'correccion_avalada'
+        self.articulo.save()
+        self.articulo.versiones.create(tipo='corregida', archivo='nueva.pdf')
+        self.assertEqual(self.entregar().status_code, 400)
+        self.assertFalse(self.articulo.versiones.filter(tipo='final').exists())
+
+    def test_solo_autor_responsable_con_rol_autor(self):
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.entregar().status_code, 401)
+        self.client.force_authenticate(user=self.autor, token={'rol_activo': 'comite'})
+        self.assertEqual(self.entregar().status_code, 403)
+        otro = Usuario.objects.create_user('ajeno@final.test', es_autor=True)
+        self.client.force_authenticate(user=otro, token={'rol_activo': 'autor'})
+        self.assertEqual(self.entregar().status_code, 404)
+        self.assertFalse(self.articulo.versiones.filter(tipo='final').exists())
+
+    def test_requiere_conferencia_activa_y_plazo_final_abierto(self):
+        self.evento.activo = False
+        self.evento.save()
+        self.assertEqual(self.entregar().status_code, 400)
+        self.evento.activo = True
+        self.evento.save()
+        for ahora in (self.limite.fecha, self.limite.fecha + timedelta(seconds=1)):
+            with patch('apps.articulos.services.timezone.now', return_value=ahora):
+                self.assertEqual(self.entregar().status_code, 400)
+        self.limite.delete()
+        self.assertEqual(self.entregar().status_code, 400)
+        self.assertFalse(self.articulo.versiones.filter(tipo='final').exists())
+
+    def test_segundo_archivo_falla_y_se_puede_reintentar(self):
+        storage = VersionArticulo._meta.get_field('archivo').storage
+        guardar = storage.save
+        def guardar_solo_primero(nombre, contenido, **opciones):
+            if guardados:
+                raise OSError('Fallo al almacenar la cesion')
+            guardados.append(guardar(nombre, contenido, **opciones))
+            return guardados[0]
+
+        guardados = []
+        with patch.object(storage, 'save', side_effect=guardar_solo_primero), self.assertRaises(OSError):
+            self.entregar()
+        self.assertFalse(storage.exists(guardados[0]))
+        self.assertFalse(self.articulo.versiones.filter(tipo='final').exists())
+        self.assertEqual(self.entregar().status_code, 201)
+
+    def test_fallo_del_registro_retira_ambos_archivos(self):
+        storage = VersionArticulo._meta.get_field('archivo').storage
+        with patch.object(storage, 'delete', wraps=storage.delete) as eliminar:
+            with patch.object(VersionArticulo, 'save', side_effect=IntegrityError), self.assertRaises(IntegrityError):
+                self.entregar()
+        nombres = {llamada.args[0] for llamada in eliminar.call_args_list}
+        self.assertEqual(len(nombres), 2)
+        self.assertFalse(any(storage.exists(nombre) for nombre in nombres))
+        self.assertFalse(self.articulo.versiones.filter(tipo='final').exists())
