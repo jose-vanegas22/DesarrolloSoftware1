@@ -1,6 +1,9 @@
 from datetime import timedelta
 from concurrent.futures import ThreadPoolExecutor
 from itertools import product
+from io import BytesIO
+from django.core.files.uploadedfile import SimpleUploadedFile
+from pypdf import PdfWriter
 from threading import Barrier
 from unittest.mock import patch
 from django.db import IntegrityError, connections, transaction
@@ -837,3 +840,111 @@ class AvalCorreccionConcurrenteTests(APITransactionTestCase):
                 self.assertEqual(AvalCorreccion.objects.count(), codigos.count(201))
                 articulo.refresh_from_db()
                 self.assertEqual(articulo.estado, estado)
+
+
+class EntregarVersionCorregidaTests(APITestCase):
+    def setUp(self):
+        self.autor = Usuario.objects.create_user('autor@corregida.test', es_autor=True, es_comite=True)
+        hoy = timezone.localdate()
+        evento = Evento.objects.create(nombre='Conferencia', fecha_inicio=hoy, fecha_fin=hoy)
+        self.limite = FechaLimite.objects.create(
+            evento=evento, etapa='version_corregida', fecha=timezone.now() + timedelta(days=1),
+        )
+        self.articulo = Articulo.objects.create(evento=evento, autor_responsable=self.autor, titulo='Articulo',
+                                                linea_tematica='sistemas_software', estado='aceptado')
+        self.detalle = f'/api/articulos/{self.articulo.pk}/'
+        self.url = self.detalle + 'version-corregida/'
+        self.client.force_authenticate(user=self.autor, token={'rol_activo': 'autor'})
+        pdf = BytesIO()
+        escritor = PdfWriter()
+        escritor.add_blank_page(width=300, height=400)
+        escritor.write(pdf)
+        self.pdf = pdf.getvalue()
+
+    def entregar(self, contenido=None, nombre='articulo.pdf'):
+        archivo = SimpleUploadedFile(nombre, self.pdf if contenido is None else contenido)
+        return self.client.post(self.url, {'archivo': archivo}, format='multipart')
+
+    def test_reentrega_exige_nuevos_avales_y_conserva_el_historial(self):
+        self.assertIsNone(self.client.get(self.detalle).data['version_corregida_vigente'])
+        primera = self.entregar()
+        self.assertEqual(primera.status_code, 201, primera.data)
+        self.assertEqual(primera.data['tipo'], 'corregida')
+        anterior = VersionArticulo.objects.get(pk=primera.data['id'])
+        evaluadores = [Usuario.objects.create_user(f'r{i}@corregida.test', es_comite=True) for i in range(3)]
+        for revisor in evaluadores:
+            AsignacionRevision.objects.create(articulo=self.articulo, revisor=revisor)
+        voto = {'version': anterior.pk, 'decision': 'avala', 'comentarios': 'Conforme'}
+        for revisor in evaluadores[:2]:
+            self.client.force_authenticate(user=revisor, token={'rol_activo': 'comite'})
+            self.assertEqual(self.client.post(self.detalle + 'aval-correccion/', voto).status_code, 201)
+        self.articulo.refresh_from_db()
+        self.assertEqual(self.articulo.estado, 'correccion_avalada')
+        self.client.force_authenticate(user=self.autor, token={'rol_activo': 'autor'})
+        segunda = self.entregar()
+        self.assertEqual(segunda.status_code, 201, segunda.data)
+        nueva = VersionArticulo.objects.get(pk=segunda.data['id'])
+        self.assertNotEqual(anterior.archivo.name, nueva.archivo.name)
+        for version in (anterior, nueva):
+            with version.archivo.open('rb') as archivo:
+                self.assertEqual(archivo.read(), self.pdf)
+        detalle = self.client.get(self.detalle).data
+        self.assertEqual(detalle['version_corregida_vigente'], nueva.pk)
+        self.assertEqual(detalle['estado'], 'aceptado')
+        self.assertEqual(anterior.avales.count(), 2)
+        self.assertFalse(nueva.avales.exists())
+        self.client.force_authenticate(user=evaluadores[2], token={'rol_activo': 'comite'})
+        self.assertEqual(self.client.post(self.detalle + 'aval-correccion/', voto).status_code, 400)
+        self.assertEqual(self.client.post(self.detalle + 'aval-correccion/', {**voto, 'version': nueva.pk}).status_code, 201)
+
+    def test_exige_autor_responsable_y_rol_activo(self):
+        self.client.force_authenticate(user=self.autor, token={'rol_activo': 'comite'})
+        self.assertEqual(self.entregar().status_code, 403)
+        otro = Usuario.objects.create_user('otro@corregida.test', es_autor=True)
+        self.client.force_authenticate(user=otro, token={'rol_activo': 'autor'})
+        self.assertEqual(self.entregar().status_code, 404)
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.entregar().status_code, 401)
+        self.assertFalse(self.articulo.versiones.exists())
+
+    def test_plazo_de_correccion_estricto_y_obligatorio(self):
+        with patch('apps.articulos.services.timezone.now', return_value=self.limite.fecha):
+            self.assertEqual(self.entregar().status_code, 400)
+        self.limite.fecha = timezone.now() - timedelta(days=1)
+        self.limite.save()
+        self.assertEqual(self.entregar().status_code, 400)
+        self.limite.delete()
+        self.assertEqual(self.entregar().status_code, 400)
+        self.assertFalse(self.articulo.versiones.exists())
+
+    def test_validacion_del_archivo(self):
+        for contenido, nombre in [(self.pdf, 'articulo.txt'), (b'Texto', 'falso.pdf'),
+                                  (b'%PDF-1.7\narchivo truncado', 'truncado.pdf'),
+                                  (self.pdf + bytes(10 * 1024 * 1024), 'grande.pdf')]:
+            with self.subTest(nombre=nombre):
+                self.assertEqual(self.entregar(contenido, nombre).status_code, 400)
+        self.assertFalse(self.articulo.versiones.exists())
+
+    def test_solo_en_la_etapa_de_correccion(self):
+        for estado in ('postulado', 'en_revision', 'rechazado', 'aprobado_publicacion'):
+            self.articulo.estado = estado
+            self.articulo.save()
+            self.assertEqual(self.entregar().status_code, 400)
+        self.assertFalse(self.articulo.versiones.exists())
+        self.articulo.estado = 'correccion_avalada'
+        self.articulo.save()
+        VersionArticulo.objects.create(articulo=self.articulo, tipo='final', archivo='final.pdf')
+        self.assertEqual(self.entregar().status_code, 400)
+
+    def test_fallo_de_registro_retira_el_pdf_y_conserva_el_estado(self):
+        self.articulo.estado = 'correccion_no_avalada'
+        self.articulo.save()
+        storage = VersionArticulo._meta.get_field('archivo').storage
+        with patch.object(storage, 'delete', wraps=storage.delete) as eliminar:
+            with patch.object(VersionArticulo, 'save', side_effect=IntegrityError), self.assertRaises(IntegrityError):
+                self.entregar()
+        eliminar.assert_called_once()
+        self.assertFalse(storage.exists(eliminar.call_args.args[0]))
+        self.articulo.refresh_from_db()
+        self.assertEqual(self.articulo.estado, 'correccion_no_avalada')
+        self.assertFalse(self.articulo.versiones.exists())
