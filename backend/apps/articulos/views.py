@@ -16,11 +16,12 @@ from .serializers import (
     AsignacionRevisionSerializer,
     AsignarRevisoresSerializer,
     ReemplazoPdfSerializer,
+    VersionCorregidaSerializer,
     VersionArticuloSerializer,
     RevisionSerializer,
     AvalCorreccionSerializer,
 )
-from .services import enviar_correo_asignacion, registrar_aval_correccion, registrar_revision, resumen_autor
+from .services import correccion_vigente, entregar_version_corregida, enviar_correo_asignacion, registrar_aval_correccion, registrar_revision, resumen_autor
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -132,7 +133,7 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
     @action(detail=True, methods=['get'], url_path='avales-correccion')
     def avales_correccion(self, request, pk=None):
         articulo = self.get_object()
-        version = articulo.versiones.filter(tipo=VersionArticulo.Tipo.CORREGIDA).order_by('creado', 'id').last()
+        version = correccion_vigente(articulo)
         avales = AvalCorreccion.objects.filter(version=version)
         if obtener_rol_activo(request) == 'comite':
             asignacion = articulo.asignaciones_revision.filter(revisor=request.user).first()
@@ -189,6 +190,19 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
         if hasattr(articulo, 'ponencia'):  # Un articulo deshabilitado sale de la agenda
             articulo.ponencia.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @extend_schema(summary='Entregar una version corregida',
+        description='El autor responsable con rol de autor puede entregar un PDF de hasta 10 MB antes del '
+                    'cierre de correcciones. Cada entrega conserva la anterior y devuelve el ID de la nueva version.',
+        responses={201: VersionCorregidaSerializer})
+    @action(detail=True, methods=['post'], url_path='version-corregida', serializer_class=VersionCorregidaSerializer,
+            parser_classes=[MultiPartParser])
+    def version_corregida(self, request, pk=None):
+        articulo = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        version = entregar_version_corregida(articulo, request.user, serializer.validated_data['archivo'])
+        return Response(self.get_serializer(version).data, status=status.HTTP_201_CREATED)
 
     @extend_schema(summary='Subir PDF inicial',
                 description='Solo el autor responsable, dentro del plazo de postulación. Solo PDF del tamaño máximo permitido.')

@@ -1,6 +1,6 @@
 from django.db import transaction
 from django.utils import timezone
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from apps.eventos.models import FechaLimite
 from apps.usuarios.permissions import obtener_rol_activo
 from .models import Articulo, AsignacionRevision, AvalCorreccion, Revision, VersionArticulo
@@ -50,6 +50,43 @@ def validar_revisor(request, articulo):
     return asignacion
 
 
+def correccion_vigente(articulo):
+    return articulo.versiones.filter(tipo=VersionArticulo.Tipo.CORREGIDA).order_by('-creado', '-pk').first()
+
+
+def entregar_version_corregida(articulo, autor, archivo):
+    version = VersionArticulo(articulo=articulo, tipo=VersionArticulo.Tipo.CORREGIDA)
+    try:
+        with transaction.atomic():
+            # El aval y la entrega bloquean el mismo articulo antes de decidir sobre su estado.
+            articulo = Articulo.objects.select_for_update().filter(
+                pk=articulo.pk, activo=True, autor_responsable=autor,
+            ).first()
+            if articulo is None:
+                raise NotFound('Articulo no disponible.')
+            if articulo.estado not in (Articulo.Estado.ACEPTADO, Articulo.Estado.CORRECCION_AVALADA,
+                                        Articulo.Estado.CORRECCION_NO_AVALADA):
+                raise ValidationError('El articulo debe haber sido aceptado en la revision.')
+            if articulo.versiones.filter(tipo=VersionArticulo.Tipo.FINAL).exists():
+                raise ValidationError('El articulo ya tiene una version final.')
+            limite = FechaLimite.objects.filter(
+                evento=articulo.evento_id, evento__activo=True, etapa=FechaLimite.Etapa.VERSION_CORREGIDA,
+            ).first()
+            if limite is None or timezone.now() >= limite.fecha:
+                raise ValidationError('La entrega de correcciones no esta abierta.')
+            if articulo.estado != Articulo.Estado.ACEPTADO:
+                articulo.estado = Articulo.Estado.ACEPTADO
+                articulo.save(update_fields=['estado', 'actualizado'])
+            version.archivo.save(archivo.name, archivo, save=False)
+            version.save()
+    except Exception:
+        # Storage es externo a la transaccion. Si falla el registro, retirar solo el PDF nuevo.
+        if version.archivo.name:
+            version.archivo.storage.delete(version.archivo.name)
+        raise
+    return version
+
+
 @transaction.atomic
 def registrar_aval_correccion(request, articulo, datos):
     # Todos los votos de un articulo se serializan hasta guardar su resultado.
@@ -64,7 +101,7 @@ def registrar_aval_correccion(request, articulo, datos):
         Articulo.Estado.CORRECCION_NO_AVALADA,
     ):
         raise ValidationError('El articulo no esta en la etapa de aval de correccion.')
-    version = articulo.versiones.filter(tipo=VersionArticulo.Tipo.CORREGIDA).order_by('creado', 'id').last()
+    version = correccion_vigente(articulo)
     if version is None or not version.archivo:
         raise ValidationError('El articulo no tiene una version corregida entregada.')
     if datos['version_id'] != version.pk:
