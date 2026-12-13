@@ -73,6 +73,7 @@ class VersionArticulo(models.Model):
     articulo = models.ForeignKey(Articulo, on_delete=models.CASCADE, related_name='versiones')
     tipo = models.CharField(max_length=20, choices=Tipo.choices)
     archivo = models.FileField(upload_to=ruta_pdf)
+    cesion_copyright = models.FileField(upload_to=ruta_pdf, blank=True)
     creado = models.DateTimeField(auto_now_add=True)
 
     class Meta:

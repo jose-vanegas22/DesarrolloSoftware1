@@ -87,6 +87,44 @@ def entregar_version_corregida(articulo, autor, archivo):
     return version
 
 
+def entregar_version_final(articulo, autor, archivo, cesion_copyright):
+    guardados = []
+    try:
+        with transaction.atomic():
+            # Compartir el bloqueo con las reentregas y los avales de la correccion.
+            articulo = Articulo.objects.select_for_update().filter(
+                pk=articulo.pk, autor_responsable=autor, activo=True,
+            ).first()
+            if articulo is None:
+                raise NotFound('Articulo no disponible.')
+            correccion = correccion_vigente(articulo)
+            if (articulo.estado != Articulo.Estado.CORRECCION_AVALADA or not correccion
+                    or correccion.avales.filter(decision=AvalCorreccion.Decision.AVALA).count() < 2):
+                raise ValidationError('La correccion vigente debe tener el aval de los revisores.')
+            limite = FechaLimite.objects.filter(
+                evento_id=articulo.evento_id, evento__activo=True, etapa=FechaLimite.Etapa.VERSION_FINAL,
+            ).first()
+            if limite is None or timezone.now() >= limite.fecha:
+                raise ValidationError('La entrega de la version final no esta abierta.')
+            if articulo.versiones.filter(tipo=VersionArticulo.Tipo.FINAL).exists():
+                raise ValidationError('Ya se registro una entrega final para este articulo.')
+
+            version = VersionArticulo(articulo=articulo, tipo=VersionArticulo.Tipo.FINAL)
+            for campo, pdf in ((version.archivo, archivo), (version.cesion_copyright, cesion_copyright)):
+                campo.save(pdf.name, pdf, save=False)
+                guardados.append(campo)
+            version.save()
+    except Exception:
+        # Storage no participa en la transaccion SQL. Limpiar solo los objetos de este intento.
+        for campo in guardados:
+            try:
+                campo.storage.delete(campo.name)
+            except Exception:
+                logger.exception('No se pudo retirar el archivo de la entrega final: %s', campo.name)
+        raise
+    return version
+
+
 @transaction.atomic
 def registrar_aval_correccion(request, articulo, datos):
     # Todos los votos de un articulo se serializan hasta guardar su resultado.

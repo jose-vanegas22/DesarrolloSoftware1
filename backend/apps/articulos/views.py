@@ -17,11 +17,12 @@ from .serializers import (
     AsignarRevisoresSerializer,
     ReemplazoPdfSerializer,
     VersionCorregidaSerializer,
+    VersionFinalSerializer,
     VersionArticuloSerializer,
     RevisionSerializer,
     AvalCorreccionSerializer,
 )
-from .services import correccion_vigente, entregar_version_corregida, enviar_correo_asignacion, registrar_aval_correccion, registrar_revision, resumen_autor
+from .services import correccion_vigente, entregar_version_corregida, entregar_version_final, enviar_correo_asignacion, registrar_aval_correccion, registrar_revision, resumen_autor
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -202,6 +203,19 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         version = entregar_version_corregida(articulo, request.user, serializer.validated_data['archivo'])
+        return Response(self.get_serializer(version).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(summary='Entregar la version final',
+        description='Solo el autor responsable con rol de autor, tras el aval de la correccion vigente y antes '
+                    'del cierre final. Enviar archivo y cesion_copyright en multipart, ambos PDF de hasta 10 MB.',
+        responses={201: VersionFinalSerializer})
+    @action(detail=True, methods=['post'], url_path='version-final', serializer_class=VersionFinalSerializer,
+            parser_classes=[MultiPartParser])
+    def version_final(self, request, pk=None):
+        articulo = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        version = entregar_version_final(articulo, request.user, **serializer.validated_data)
         return Response(self.get_serializer(version).data, status=status.HTTP_201_CREATED)
 
     @extend_schema(summary='Subir PDF inicial',

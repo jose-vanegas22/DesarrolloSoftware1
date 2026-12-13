@@ -213,6 +213,16 @@ class VersionCorregidaSerializer(PdfArticuloSerializer):
         return archivo
 
 
+class VersionFinalSerializer(VersionCorregidaSerializer):
+    cesion_copyright = serializers.FileField(required=True, write_only=True)
+
+    class Meta(VersionCorregidaSerializer.Meta):
+        fields = [*VersionCorregidaSerializer.Meta.fields, 'cesion_copyright']
+
+    def validate_cesion_copyright(self, archivo):
+        return self.validate_archivo(archivo)
+
+
 class VersionArticuloSerializer(PdfArticuloSerializer):
     def validate(self, attrs):
         articulo = self.context['articulo']
