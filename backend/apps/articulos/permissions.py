@@ -5,7 +5,7 @@ from apps.usuarios.permissions import es_gestor, obtener_rol_activo
 class PermisoArticulos(BasePermission):
     def has_permission(self, request, view): # DERF ejecuta esta funcion automaticamente antes de atender cada peticion, request es la peticion con el usuario y el token
         rol = obtener_rol_activo(request) # Lee el rol y lo guarda
-        if view.action == 'deshabilitar':
+        if view.action in ('deshabilitar', 'graficos'): # Los graficos del dashboard (HU-73) son solo para administrador y comite
             return es_gestor(request)
         if view.action in ('list', 'retrieve', 'evaluaciones', 'descargar'): # Consultar la lista, el detalle, las evaluaciones o descargar el PDF se permite a cualquier rol valido
             return rol is not None

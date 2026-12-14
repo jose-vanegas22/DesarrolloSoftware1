@@ -1,4 +1,7 @@
+from datetime import timedelta
 from django.db import transaction
+from django.db.models import Count
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.eventos.models import FechaLimite
@@ -184,5 +187,55 @@ def resumen_autor(usuario):
         'pendientes': pendientes,
         'proximas_fechas': [
             {'conferencia': f.evento.nombre, 'etapa': f.get_etapa_display(), 'fecha': f.fecha} for f in proximas
+        ],
+    }
+
+
+# HU-73: datos agrupados para los graficos del dashboard de administracion y comite.
+# Solo cuenta los articulos activos de la conferencia elegida.
+def graficos_conferencia(evento):
+    articulos = Articulo.objects.filter(evento=evento, activo=True)
+
+    por_estado = dict(articulos.order_by().values_list('estado').annotate(total=Count('pk')))
+    por_linea = dict(articulos.order_by().values_list('linea_tematica').annotate(total=Count('pk')))
+
+    # Postulaciones por dia, en la hora de Colombia, sin saltarse los dias sin postulaciones
+    por_dia = dict(
+        articulos.annotate(dia=TruncDate('creado', tzinfo=timezone.get_current_timezone()))
+        .order_by().values_list('dia').annotate(total=Count('pk'))
+    )
+    dias = []
+    if por_dia:
+        dia, ultimo = min(por_dia), max(por_dia)
+        while dia <= ultimo:
+            dias.append({'fecha': dia.isoformat(), 'total': por_dia.get(dia, 0)})
+            dia += timedelta(days=1)
+
+    asignaciones = (
+        AsignacionRevision.objects.filter(articulo__in=articulos)
+        .values('revisor', 'revisor__nombres', 'revisor__apellidos')
+        .annotate(asignadas=Count('pk'), completadas=Count('revision'))
+        .order_by('revisor__nombres', 'revisor__apellidos')
+    )
+
+    return {
+        'evento': {'id': evento.pk, 'nombre': evento.nombre},
+        'por_estado': [
+            {'estado': valor, 'texto': texto, 'total': por_estado.get(valor, 0)}
+            for valor, texto in Articulo.Estado.choices
+        ],
+        'por_linea_tematica': [
+            {'linea_tematica': valor, 'texto': texto, 'total': por_linea.get(valor, 0)}
+            for valor, texto in Articulo.LineaTematica.choices
+        ],
+        'postulaciones_por_dia': dias,
+        'evaluaciones_por_revisor': [
+            {
+                'revisor': fila['revisor'],
+                'nombre': f"{fila['revisor__nombres']} {fila['revisor__apellidos']}".strip(),
+                'completadas': fila['completadas'],
+                'pendientes': fila['asignadas'] - fila['completadas'],
+            }
+            for fila in asignaciones
         ],
     }
