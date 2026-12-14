@@ -1,0 +1,33 @@
+.dashboard-gestion {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.dashboard-gestion h1 {
+  margin: 0 0 4px;
+  font-size: 1.75rem;
+}
+
+.dashboard-gestion h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.dashboard-gestion-encabezado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dashboard-gestion-selector {
+  flex: 0 1 320px;
+}
+
+@media (max-width: 600px) {
+  .dashboard-gestion-selector {
+    flex-basis: 100%;
+  }
+}
