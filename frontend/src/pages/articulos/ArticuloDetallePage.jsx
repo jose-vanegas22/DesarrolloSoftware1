@@ -7,6 +7,8 @@ import QuitarCoautorModal from "./components/QuitarCoautorModal";
 import DeshabilitarArticuloModal from "./components/DeshabilitarArticuloModal";
 import FormularioEvaluacion from "./components/FormularioEvaluacion";
 import ListaEvaluaciones from "./components/ListaEvaluaciones";
+import FormularioAvalCorreccion from "./components/FormularioAvalCorreccion";
+import ListaAvalesCorreccion from "./components/ListaAvalesCorreccion";
 import "./ArticuloDetallePage.css";
 
 const formatearFecha = (fecha) =>
@@ -17,6 +19,18 @@ const formatearFecha = (fecha) =>
     hour: "2-digit",
     minute: "2-digit",
   });
+
+const obtenerVersionCorregidaId = (articulo) => {
+  if (!articulo) return null;
+  return (
+    articulo.version_corregida_id ??
+    articulo.version_corregida?.id ??
+    articulo.version_actual?.id ??
+    articulo.version_actual_id ??
+    articulo.version_id ??
+    null
+  );
+};
 
 export default function ArticuloDetallePage() {
   const { id } = useParams();
@@ -35,8 +49,17 @@ export default function ArticuloDetallePage() {
   const [nuevoArchivo, setNuevoArchivo] = useState(null);
   const [cargandoPdf, setCargandoPdf] = useState(false);
   const [errorPdf, setErrorPdf] = useState("");
+  const [recargarAvalesKey, setRecargarAvalesKey] = useState(0);
   const inputArchivoRef = useRef(null);
-  
+
+  const recargarArticulo = async () => {
+    try {
+      const { data } = await getArticulo(id);
+      setArticulo(data);
+    } catch {
+      // Mantiene el estado actual si falla la recarga silenciosa
+    }
+  };
 
   useEffect(() => {
     getArticulo(id)
@@ -49,7 +72,6 @@ export default function ArticuloDetallePage() {
         )
       );
   }, [id]);
-  
 
   // Vuelve a consultar el articulo para ver si otro revisor completo las evaluaciones
   const handleActualizarResultado = async () => {
@@ -58,13 +80,13 @@ export default function ArticuloDetallePage() {
     try {
       const { data } = await getArticulo(id);
       setArticulo(data);
+      setRecargarAvalesKey((k) => k + 1);
     } catch {
       setErrorResultado("No se pudo actualizar el resultado. Intenta de nuevo.");
     } finally {
       setActualizandoResultado(false);
     }
   };
-
 
   // Se pide un enlace nuevo en cada clic, porque el enlace vence a los 5 minutos
   const handleAbrirPdf = async () => {
@@ -76,8 +98,6 @@ export default function ArticuloDetallePage() {
       setErrorPdf(err.response?.data?.detail || "No se pudo abrir el PDF.");
     }
   };
-
-
 
   const handleCambioArchivo = (event) => {
     const file = event.target.files?.[0];
@@ -158,6 +178,8 @@ export default function ArticuloDetallePage() {
     );
   }
 
+  const versionCorregidaId = obtenerVersionCorregidaId(articulo);
+
   return (
     <section className="detalle-pagina">
       <div className="detalle-encabezado">
@@ -223,7 +245,6 @@ export default function ArticuloDetallePage() {
             </div>
           )}
 
-
           <div className="detalle-tarjeta">
             <h2>Información</h2>
             <dl className="detalle-datos">
@@ -275,12 +296,19 @@ export default function ArticuloDetallePage() {
               ))}
             </ul>
           </div>
+
           <ListaEvaluaciones
             key={articulo.evaluacion?.revision ? "evaluado" : "pendiente"}
             articuloId={articulo.id}
           />
-        </div>
 
+          <ListaAvalesCorreccion
+            articuloId={articulo.id}
+            estadoArticulo={articulo.estado}
+            esComite={esComite}
+            recargarKey={recargarAvalesKey}
+          />
+        </div>
 
         <div className="detalle-tarjeta">
           <h2>Artículo en PDF</h2>
@@ -324,17 +352,32 @@ export default function ArticuloDetallePage() {
       </div>
 
       {esComite && (
-        <FormularioEvaluacion
-          key={articulo.id}
-          articuloId={articulo.id}
-          evaluacion={articulo.evaluacion}
-          onEvaluado={() => {
-            setMensaje("Evaluación registrada correctamente.");
-            getArticulo(id)
-              .then(({ data }) => setArticulo(data))
-              .catch(() => setMensaje("Evaluación registrada. Recarga la página para actualizar el estado del artículo."));
-          }}
-        />
+        <>
+          <FormularioEvaluacion
+            key={articulo.id}
+            articuloId={articulo.id}
+            evaluacion={articulo.evaluacion}
+            onEvaluado={() => {
+              setMensaje("Evaluación registrada correctamente.");
+              getArticulo(id)
+                .then(({ data }) => setArticulo(data))
+                .catch(() => setMensaje("Evaluación registrada. Recarga la página para actualizar el estado del artículo."));
+            }}
+          />
+
+          <FormularioAvalCorreccion
+            key={`aval-${articulo.id}-${versionCorregidaId ?? "sin-version"}`}
+            articuloId={articulo.id}
+            versionId={versionCorregidaId}
+            estadoArticulo={articulo.estado}
+            avalRegistrado={articulo.aval_correccion_usuario ?? null}
+            onAvalRegistrado={() => {
+              setMensaje("Aval de versión corregida registrado correctamente.");
+              setRecargarAvalesKey((k) => k + 1);
+              recargarArticulo();
+            }}
+          />
+        </>
       )}
 
       {coautorQuitado && (
