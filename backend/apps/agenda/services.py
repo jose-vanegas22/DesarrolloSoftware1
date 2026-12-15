@@ -101,6 +101,21 @@ def calcular_propuesta(evento):
     return {'asignaciones': asignaciones, 'no_asignados': no_asignados}
 
 
+# HU-49: guarda una propuesta aceptada. Revalida cada asignacion con las mismas reglas antes de crear la ponencia.
+@transaction.atomic
+def guardar_propuesta(evento, asignaciones):
+    creadas = []
+    for item in asignaciones:
+        sesion = item['sesion']
+        articulo = item['articulo']
+        if sesion.evento_id != evento.id:
+            raise ValidationError({'sesion': f'La sesion {sesion.id} no pertenece a esta conferencia.'})
+        if articulo.evento_id != evento.id:
+            raise ValidationError({'articulo': f'El articulo {articulo.id} no pertenece a esta conferencia.'})
+        creadas.append(asignar_ponencia(sesion, articulo))
+    return creadas
+
+
 # HU-23: ubica el articulo en el primer espacio libre de 45 minutos de la sesion.
 @transaction.atomic
 def asignar_ponencia(sesion, articulo):

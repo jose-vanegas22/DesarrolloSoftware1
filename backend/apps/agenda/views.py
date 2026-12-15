@@ -15,10 +15,12 @@ from apps.usuarios.permissions import es_gestor, obtener_rol_activo
 from .models import Ponencia, Sesion
 from .permissions import PermisoSesiones
 from .serializers import (
-    AsignarPonenciaSerializer, ArticuloPorAsignarSerializer, MoverPonenciaSerializer,
+    AsignarPonenciaSerializer, ArticuloPorAsignarSerializer, GuardarPropuestaSerializer, MoverPonenciaSerializer,
     PonenciaSerializer, SesionAgendaSerializer, SesionSerializer,
 )
-from .services import asignar_ponencia, avisar_cambio_agenda, calcular_propuesta, datos_ponencia, mover_ponencia
+from .services import (
+    asignar_ponencia, avisar_cambio_agenda, calcular_propuesta, datos_ponencia, guardar_propuesta, mover_ponencia,
+)
 
 
 @extend_schema_view(
@@ -225,6 +227,40 @@ class PropuestaAgendaView(APIView):
                 for item in propuesta['no_asignados']
             ],
         })
+
+
+class PropuestaAgendaGuardarView(APIView):
+    permission_classes = [IsAuthenticated, PermisoSesiones]
+
+    @extend_schema(
+        summary='Guardar propuesta de agenda',
+        description='Solo con rol activo de administrador o comite. Guarda una propuesta aceptada: recibe las '
+                    'asignaciones (articulo y sesion) y las crea revalidando las mismas reglas de la propuesta. '
+                    'Si alguna asignacion ya no es valida, no se guarda ninguna.',
+        request=GuardarPropuestaSerializer,
+        responses={201: OpenApiResponse(description='Propuesta guardada')},
+    )
+    def post(self, request, evento_id):
+        evento = get_object_or_404(Evento, pk=evento_id, activo=True)
+        serializer = GuardarPropuestaSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        creadas = guardar_propuesta(evento, serializer.validated_data['asignaciones'])
+        return Response({
+            'evento': evento.id,
+            'guardadas': len(creadas),
+            'asignaciones': [
+                {
+                    'articulo': ponencia.articulo_id,
+                    'titulo': ponencia.articulo.titulo,
+                    'sesion': ponencia.sesion_id,
+                    'sala_nombre': ponencia.sesion.sala.nombre,
+                    'fecha': ponencia.sesion.fecha,
+                    'hora_inicio': ponencia.hora_inicio,
+                    'hora_fin': ponencia.hora_fin,
+                }
+                for ponencia in creadas
+            ],
+        }, status=status.HTTP_201_CREATED)
 
 
     # HU-79: publicar o despublicar la agenda de una conferencia
