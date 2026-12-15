@@ -18,7 +18,7 @@ from .serializers import (
     AsignarPonenciaSerializer, ArticuloPorAsignarSerializer, MoverPonenciaSerializer,
     PonenciaSerializer, SesionAgendaSerializer, SesionSerializer,
 )
-from .services import asignar_ponencia, avisar_cambio_agenda, datos_ponencia, mover_ponencia
+from .services import asignar_ponencia, avisar_cambio_agenda, calcular_propuesta, datos_ponencia, mover_ponencia
 
 
 @extend_schema_view(
@@ -179,6 +179,52 @@ class AgendaView(APIView):
             'sesiones': SesionAgendaSerializer(sesiones, many=True).data,
         })
 
+
+
+# HU-49: propone la agenda sin guardar. El comite revisa la propuesta antes de aceptarla.
+class PropuestaAgendaView(APIView):
+    permission_classes = [IsAuthenticated, PermisoSesiones]
+
+    @extend_schema(
+        summary='Generar propuesta de agenda',
+        description='Solo con rol activo de administrador o comite. Calcula una propuesta sin guardarla: asigna cada '
+                    'articulo aceptado y sin sesion a una sesion de su misma linea tematica con cupo disponible, en '
+                    'bloques de 45 minutos y sin cruces de autor. Devuelve las asignaciones propuestas y los articulos '
+                    'que no se pudieron asignar.',
+        request=None,
+        responses={200: OpenApiResponse(description='Propuesta calculada, sin guardar')},
+    )
+    def post(self, request, evento_id):
+        evento = get_object_or_404(Evento, pk=evento_id, activo=True)
+        propuesta = calcular_propuesta(evento)
+        return Response({
+            'evento': evento.id,
+            'asignaciones': [
+                {
+                    'articulo': item['articulo'].id,
+                    'titulo': item['articulo'].titulo,
+                    'linea_tematica': item['articulo'].linea_tematica,
+                    'linea_tematica_nombre': item['articulo'].get_linea_tematica_display(),
+                    'sesion': item['sesion'].id,
+                    'sala': item['sesion'].sala_id,
+                    'sala_nombre': item['sesion'].sala.nombre,
+                    'fecha': item['sesion'].fecha,
+                    'hora_inicio': item['hora_inicio'],
+                    'hora_fin': item['hora_fin'],
+                }
+                for item in propuesta['asignaciones']
+            ],
+            'no_asignados': [
+                {
+                    'articulo': item['articulo'].id,
+                    'titulo': item['articulo'].titulo,
+                    'linea_tematica': item['articulo'].linea_tematica,
+                    'linea_tematica_nombre': item['articulo'].get_linea_tematica_display(),
+                    'motivo': item['motivo'],
+                }
+                for item in propuesta['no_asignados']
+            ],
+        })
 
 
     # HU-79: publicar o despublicar la agenda de una conferencia
