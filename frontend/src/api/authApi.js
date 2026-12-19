@@ -24,11 +24,12 @@ export const iniciarSesion = async (correo, password, captcha) => {
 // async para indicar que debe esperar  y await para decirle que espere hasta aqui la respuesta
 // const { data } es para que tome la parte util de la respuesta y no el json completo que devuelve mucha cosa
 export const seleccionarRol = async (rol) => {
-  const { data } = await api.post("/usuarios/seleccionar-rol/", { rol }); // api porque es la instancia de axios y post metodo HTTP para enviar los datos
+  const refresh = localStorage.getItem("refresh");
+  // Se envía el refresh actual para que el backend lo invalide al entregar los tokens nuevos
+  const { data } = await api.post("/usuarios/seleccionar-rol/", { rol, ...(refresh ? { refresh } : {}) });
   guardarSesion(data); // Le pasa la respuesta a la funcion que guarda la sesion en localStorage navegador
-  return data;  // Entrega los datos a quien llama a la funcion, en este caso el componente Login.jsx
+  return data; // Entrega los datos a quien llama a la funcion, en este caso el componente Login.jsx
 };
-
 
 // Envia los datos del formulario para que se cree la cuenta del autor en el backend. La función devuelve la respuesta del servidor, que puede incluir información sobre el éxito o fracaso del registro.
 export const registrarAutor = (datos) => api.post("/usuarios/registro/", datos); 
