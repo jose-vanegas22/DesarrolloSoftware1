@@ -243,3 +243,23 @@
 .agenda-programa li > div .agenda-ayuda:last-child {
   font-size: 0.78rem;
 }
+.agenda-propuesta h2,
+.agenda-propuesta h3 {
+  margin: 0 0 8px;
+}
+
+.agenda-propuesta-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.agenda-propuesta-lista li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.9rem;
+}

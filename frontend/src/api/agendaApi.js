@@ -11,3 +11,8 @@ export const retirarPonencia = (id) => api.delete(`/ponencias/${id}/`);
 export const getAgenda = (eventoId, filtros) => api.get(`/agenda/${eventoId}/`, { params: filtros });
 export const publicarAgenda = (eventoId) => api.post(`/agenda/${eventoId}/publicacion/`);
 export const despublicarAgenda = (eventoId) => api.delete(`/agenda/${eventoId}/publicacion/`);
+export const generarPropuestaAgenda = (eventoId) => api.post(`/agenda/${eventoId}/propuesta/`);
+export const guardarPropuestaAgenda = (eventoId, asignaciones) =>
+  api.post(`/agenda/${eventoId}/propuesta/guardar/`, {
+    asignaciones: asignaciones.map(({ articulo, sesion }) => ({ articulo, sesion })),
+  });
