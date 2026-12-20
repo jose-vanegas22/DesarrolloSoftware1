@@ -19,7 +19,8 @@ SECRET_KEY = os.getenv("SECRET_KEY")
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DEBUG") == "True"
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+# HU-71: en produccion se agrega el dominio de Render con la variable ALLOWED_HOSTS (separados por coma)
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", *filter(None, os.getenv("ALLOWED_HOSTS", "").split(","))]
 
 
 # Application definition
@@ -202,8 +203,10 @@ SIMPLE_JWT = {
 }
 
 # Aqui añadimos la configuracion CORS
+# HU-71: en produccion se agrega la URL de Vercel con la variable CORS_ALLOWED_ORIGINS (separadas por coma)
 CORS_ALLOWED_ORIGINS = [
     'http://localhost:5173',
+    *filter(None, os.getenv('CORS_ALLOWED_ORIGINS', '').split(',')),
 ]
 
 # Para la documentacion con el Swagger UI
