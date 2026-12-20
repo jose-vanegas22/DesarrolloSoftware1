@@ -77,6 +77,33 @@ def responder_asignacion(request, articulo, datos):
     return asignacion
 
 
+# HU-66: asignaciones del revisor que consulta, sin rechazadas ni articulos deshabilitados.
+# Cada una queda como pendiente de aceptar, aceptada (sin evaluar) o evaluada.
+def mis_revisiones(usuario):
+    asignaciones = (
+        AsignacionRevision.objects.filter(revisor=usuario, articulo__activo=True)
+        .exclude(estado=AsignacionRevision.Estado.RECHAZADA)
+        .select_related('articulo__evento', 'revision')
+        .prefetch_related('articulo__evento__fechas_limite')
+        .order_by('creado')
+    )
+    resultado = []
+    for asignacion in asignaciones:
+        articulo = asignacion.articulo
+        if hasattr(asignacion, 'revision'):
+            estado, estado_nombre = 'evaluada', 'Evaluada'
+        else:
+            estado, estado_nombre = asignacion.estado, asignacion.get_estado_display()
+        limite = next((f.fecha for f in articulo.evento.fechas_limite.all() if f.etapa == FechaLimite.Etapa.REVISION), None)
+        resultado.append({
+            'asignacion': asignacion.pk, 'articulo': articulo.pk, 'titulo': articulo.titulo,
+            'conferencia': articulo.evento.nombre, 'linea_tematica_nombre': articulo.get_linea_tematica_display(),
+            'estado_articulo_nombre': articulo.get_estado_display(), 'estado': estado, 'estado_nombre': estado_nombre,
+            'fecha_limite': limite,
+        })
+    return resultado
+
+
 def correccion_vigente(articulo):
     return articulo.versiones.filter(tipo=VersionArticulo.Tipo.CORREGIDA).order_by('-creado', '-pk').first()
 

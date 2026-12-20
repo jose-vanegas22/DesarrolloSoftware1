@@ -2,7 +2,7 @@ import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { cerrarSesion, obtenerRolActivo } from "../api/authApi";
 import "./MenuPrincipal.css";
-import { CalendarDays, DoorOpen, FileText, House, LogOut, Menu, PanelLeftClose, PanelLeftOpen, UserRound, Users, X } from "lucide-react";
+import { CalendarDays, ClipboardCheck, DoorOpen, FileText, House, LogOut, Menu, PanelLeftClose, PanelLeftOpen, UserRound, Users, X } from "lucide-react";
 
 
 // Indica que opciones puede ver cada rol, y el texto que se muestra en el menu
@@ -12,6 +12,7 @@ const OPCIONES = [
   { ruta: "/conferencias", texto: "Conferencias", icono: CalendarDays, roles: ["administrador", "comite", "autor"] },
   { ruta: "/salas", texto: "Salas", icono: DoorOpen, roles: ["administrador", "comite"] },
   { ruta: "/articulos", texto: "Artículos", icono: FileText, roles: ["administrador", "comite", "autor"] },
+  { ruta: "/mis-revisiones", texto: "Mis revisiones", icono: ClipboardCheck, roles: ["comite"] },
   { ruta: "/perfil", texto: "Mi perfil", icono: UserRound, roles: ["administrador", "comite", "autor"] },
 ];
 
