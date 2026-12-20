@@ -190,7 +190,7 @@ class PropuestaAgendaView(APIView):
     @extend_schema(
         summary='Generar propuesta de agenda',
         description='Solo con rol activo de administrador o comite. Calcula una propuesta sin guardarla: asigna cada '
-                    'articulo aceptado y sin sesion a una sesion de su misma linea tematica con cupo disponible, en '
+                    'articulo aprobado para publicacion y sin sesion a una sesion de su misma linea tematica con cupo disponible, en '
                     'bloques de 45 minutos y sin cruces de autor. Devuelve las asignaciones propuestas y los articulos '
                     'que no se pudieron asignar.',
         request=None,

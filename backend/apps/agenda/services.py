@@ -31,7 +31,7 @@ def correos_articulo(articulo):
 def calcular_propuesta(evento):
     articulos = list(
         Articulo.objects.filter(
-            evento=evento, activo=True, estado=Articulo.Estado.ACEPTADO, ponencia__isnull=True,
+            evento=evento, activo=True, estado=Articulo.Estado.APROBADO_PUBLICACION, ponencia__isnull=True,
         ).select_related('autor_responsable').prefetch_related('autores').order_by('creado', 'id')
     )
     sesiones = list(
