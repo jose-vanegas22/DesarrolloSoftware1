@@ -45,7 +45,7 @@ function Grafico({ titulo, vacio, mensajeVacio, children }) {
   );
 }
 
-// HU-73: los 4 graficos de la conferencia elegida. Se vuelven a pedir al cambiar de conferencia.
+// HU-73 y HU-27: los indicadores y los 4 graficos de la conferencia elegida. Se vuelven a pedir al cambiar de conferencia.
 export default function GraficosConferencia({ eventoId }) {
   const [datos, setDatos] = useState(null);
   const [errorEn, setErrorEn] = useState(null); // Id de la conferencia cuya consulta fallo
@@ -73,8 +73,30 @@ export default function GraficosConferencia({ eventoId }) {
   const maximoRevisor = Math.max(0, ...revisores.map((r) => r.completadas + r.pendientes));
   const maximoDia = Math.max(0, ...dias.map((dia) => dia.total));
 
+  // HU-27: indicadores principales. Aceptados incluye los que ya siguieron a la correccion o fueron aprobados.
+  const contar = (...estados) =>
+    datos.por_estado.filter((fila) => estados.includes(fila.estado)).reduce((suma, fila) => suma + fila.total, 0);
+  const completadas = revisores.reduce((suma, r) => suma + r.completadas, 0);
+  const asignadas = revisores.reduce((suma, r) => suma + r.completadas + r.pendientes, 0);
+  const indicadores = [
+    { texto: "Artículos postulados", valor: totalArticulos },
+    { texto: "En revisión", valor: contar("en_revision") },
+    { texto: "Aceptados", valor: contar("aceptado", "correccion_avalada", "correccion_no_avalada", "aprobado_publicacion") },
+    { texto: "Rechazados", valor: contar("rechazado") },
+    { texto: "Evaluaciones completadas", valor: asignadas ? `${Math.round((completadas * 100) / asignadas)}%` : "Sin asignar" },
+  ];
+
   return (
     <div className="graficos-conferencia">
+      <div className="dashboard-tarjetas graficos-indicadores">
+        {indicadores.map((indicador) => (
+          <div key={indicador.texto} className="dashboard-tarjeta">
+            <span className="dashboard-etiqueta">{indicador.texto}</span>
+            <strong className="dashboard-numero">{indicador.valor}</strong>
+          </div>
+        ))}
+      </div>
+
       <Grafico titulo="Artículos por estado" vacio={totalArticulos === 0} mensajeVacio="Esta conferencia todavía no tiene artículos.">
         <Chart
           type="donut"
