@@ -11,7 +11,7 @@ class PermisoArticulos(BasePermission):
             return rol is not None
         if view.action == 'deshabilitar':
             return es_gestor(request)
-        if view.action in ('list', 'retrieve', 'evaluaciones', 'descargar'): # Consultar la lista, el detalle, las evaluaciones o descargar el PDF se permite a cualquier rol valido
+        if view.action in ('list', 'retrieve', 'evaluaciones', 'descargar', 'versiones'): # Consultar la lista, el detalle, las evaluaciones o descargar el PDF se permite a cualquier rol valido
             return rol is not None
         if view.action in ('revisores', 'evaluar'): # Asignar/consultar revisores y evaluar queda solo para el comite
             return rol == 'comite'

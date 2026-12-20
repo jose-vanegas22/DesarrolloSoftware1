@@ -8,7 +8,8 @@ export const getEvaluaciones = (id) => api.get(`/articulos/${id}/evaluaciones/`)
 export const quitarCoautor = (id, autorId) => api.delete(`/articulos/${id}/autores/${autorId}/`);
 export const createArticulo = (datos) => api.post("/articulos/", datos); // Llama al endpoint para crear un articulo
 export const updateArticulo = (id, datos) => api.patch(`/articulos/${id}/`, datos); // PATCH: solo envia los campos que cambian
-export const descargarPdf = (id, version) => api.get(`/articulos/${id}/descargar/`, { params: { version } }); // Enlace temporal de 5 minutos
+export const descargarPdf = (id, version, documento) => api.get(`/articulos/${id}/descargar/`, { params: { version, documento } }); // Enlace temporal de 5 minutos. documento="cesion" trae la cesion de derechos
+export const getVersiones = (id) => api.get(`/articulos/${id}/versiones/`); // HU-22: historial de versiones
 
 
 export const subirPdf = (id, archivo) => {

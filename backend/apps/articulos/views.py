@@ -252,8 +252,36 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
         if version is None:
             raise NotFound('El artículo no tiene ese PDF.' if version_id else 'El artículo todavía no tiene PDF.')
 
+        # HU-22: con documento=cesion se descarga la cesion de derechos que acompaña a la version final
+        archivo = version.cesion_copyright if request.query_params.get('documento') == 'cesion' else version.archivo
+        if not archivo:
+            raise NotFound('Esta versión no tiene cesión de derechos.')
+
         # Cada llamada genera un enlace firmado nuevo
-        return Response({'url': version.archivo.url, 'tipo': version.tipo, 'creado': version.creado})
+        return Response({'url': archivo.url, 'tipo': version.tipo, 'creado': version.creado})
+
+    @extend_schema(
+        summary='Historial de versiones del artículo',
+        description='El autor solo ve sus artículos; el comité y el administrador, cualquiera. Lista las versiones '
+                    '(inicial, corregidas y final) de la más reciente a la más antigua e indica cuál es la vigente '
+                    'y si tiene cesión de derechos. Cada PDF se abre con el endpoint de descarga.',
+        responses={200: OpenApiResponse(description='Lista de versiones con id, tipo, fecha, vigente y tiene_cesion')},
+    )
+    @action(detail=True, methods=['get'], url_path='versiones')
+    def versiones(self, request, pk=None):
+        articulo = self.get_object()
+        historial = articulo.versiones.order_by('-creado', '-pk')  # La primera es la vigente
+        return Response([
+            {
+                'id': version.pk,
+                'tipo': version.tipo,
+                'tipo_nombre': version.get_tipo_display(),
+                'creado': version.creado,
+                'vigente': indice == 0,
+                'tiene_cesion': bool(version.cesion_copyright),
+            }
+            for indice, version in enumerate(historial)
+        ])
 
 
 
