@@ -6,6 +6,7 @@ from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from apps.eventos.models import Evento
 from apps.usuarios.permissions import es_gestor, obtener_rol_activo
 from .models import Articulo, AsignacionRevision, AvalCorreccion, Revision, VersionArticulo
 from .permissions import PermisoArticulos
@@ -23,7 +24,7 @@ from .serializers import (
     AvalCorreccionSerializer,
     DecisionVersionFinalSerializer,
 )
-from .services import correccion_vigente, decidir_version_final, entregar_version_corregida, entregar_version_final, enviar_correo_asignacion, registrar_aval_correccion, registrar_revision, resumen_autor
+from .services import correccion_vigente, decidir_version_final, entregar_version_corregida, entregar_version_final, enviar_correo_asignacion, graficos_conferencia, registrar_aval_correccion, registrar_revision, resumen_autor
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -168,6 +169,27 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
     @action(detail=False, methods=['get'], url_path='resumen')
     def resumen(self, request):
         return Response(resumen_autor(request.user))
+
+
+    @extend_schema(
+        summary='Datos de los gráficos de una conferencia',
+        description='Solo administrador y comité. Devuelve los artículos de la conferencia por estado y por '
+                    'línea temática, las postulaciones por día y las evaluaciones completadas y pendientes '
+                    'de cada revisor. No cuenta los artículos deshabilitados.',
+        parameters=[OpenApiParameter('evento', int, required=True, description='Id de la conferencia')],
+        responses={
+            200: OpenApiResponse(description='evento, por_estado, por_linea_tematica, postulaciones_por_dia y evaluaciones_por_revisor'),
+            400: OpenApiResponse(description='Falta el id de la conferencia o no es un número'),
+            404: OpenApiResponse(description='La conferencia no existe'),
+        },
+    )
+    @action(detail=False, methods=['get'], url_path='graficos')
+    def graficos(self, request):
+        evento_id = request.query_params.get('evento', '')
+        if not evento_id.isdigit():
+            raise ValidationError({'evento': 'Indica el id de la conferencia.'})
+        evento = get_object_or_404(Evento, pk=evento_id)
+        return Response(graficos_conferencia(evento))
 
 
     @extend_schema(
