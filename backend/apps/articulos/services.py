@@ -75,6 +75,9 @@ def decidir_version_final(request, articulo, datos):
     if decision.decision == DecisionVersionFinal.Decision.APROBAR:
         articulo.estado = Articulo.Estado.APROBADO_PUBLICACION
         articulo.save(update_fields=['estado', 'actualizado'])
+        transaction.on_commit(lambda: enviar_correo_decision(articulo))
+    else:
+        transaction.on_commit(lambda: enviar_correo_decision(articulo, VERSION_FINAL_RECHAZADA))
     return decision
 
 
@@ -185,6 +188,8 @@ def registrar_aval_correccion(request, articulo, datos):
     if articulo.estado != estado:
         articulo.estado = estado
         articulo.save(update_fields=['estado', 'actualizado'])
+        # Con dos avales iguales se avisa a los autores; el tercer voto no cambia el estado ni repite el correo
+        transaction.on_commit(lambda: enviar_correo_decision(articulo))
     return aval
 
 
@@ -247,8 +252,29 @@ def enviar_correo_asignacion(asignacion):
 
 
 # HU-77: texto de la decision, siguiente paso y etapa cuya fecha limite se informa.
-# Los avales de la version corregida y la final se agregan aqui con HU-62 y HU-63.
+# Tambien cubre el aval de la version corregida (HU-62) y la decision sobre la version final (HU-63).
+VERSION_FINAL_RECHAZADA = 'version_final_rechazada'  # Al rechazar el estado no cambia, por eso tiene su propia clave
 DECISIONES = {
+    Articulo.Estado.CORRECCION_AVALADA: (
+        'recibió el aval de los revisores en su versión corregida',
+        'Entrega la versión final y la cesión de derechos firmada en el sistema.',
+        FechaLimite.Etapa.VERSION_FINAL,
+    ),
+    Articulo.Estado.CORRECCION_NO_AVALADA: (
+        'no recibió el aval de los revisores en su versión corregida',
+        'Revisa los comentarios y entrega una nueva versión corregida.',
+        FechaLimite.Etapa.VERSION_CORREGIDA,
+    ),
+    Articulo.Estado.APROBADO_PUBLICACION: (
+        'fue aprobado para publicación',
+        'No tienes que entregar nada más. El artículo podrá incluirse en la agenda de la conferencia.',
+        None,
+    ),
+    VERSION_FINAL_RECHAZADA: (
+        'tuvo su versión final rechazada por el comité',
+        'Revisa el comentario del comité y entrega de nuevo la versión final y la cesión de derechos.',
+        FechaLimite.Etapa.VERSION_FINAL,
+    ),
     Articulo.Estado.ACEPTADO: (
         'fue aceptado en la revisión',
         'Entrega la versión corregida de tu artículo en el sistema.',
@@ -264,8 +290,8 @@ DECISIONES = {
 
 # Avisa a todos los autores la decision sobre su articulo. Nunca menciona a los revisores.
 # Si el envio falla solo se registra el error: la decision ya quedo guardada.
-def enviar_correo_decision(articulo):
-    decision, siguiente_paso, etapa = DECISIONES[articulo.estado]
+def enviar_correo_decision(articulo, clave=None):
+    decision, siguiente_paso, etapa = DECISIONES[clave or articulo.estado]
     correos = {articulo.autor_responsable.correo, *articulo.autores.values_list('correo', flat=True)}
 
     mensaje = (
@@ -275,7 +301,7 @@ def enviar_correo_decision(articulo):
     fecha = articulo.evento.fechas_limite.filter(etapa=etapa).first() if etapa else None
     if fecha:
         mensaje += f'Fecha límite: {timezone.localtime(fecha.fecha):%d/%m/%Y %I:%M %p}\n'
-    mensaje += f'\nPuedes ver las evaluaciones en: {settings.FRONTEND_URL}/articulos/{articulo.pk}\n'
+    mensaje += f'\nPuedes ver los detalles en: {settings.FRONTEND_URL}/articulos/{articulo.pk}\n'
 
     try:
         send_mail(f'Decisión sobre tu artículo "{articulo.titulo}"', mensaje, None, sorted(correos))

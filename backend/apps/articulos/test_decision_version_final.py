@@ -1,5 +1,6 @@
 from datetime import timedelta
 from io import BytesIO
+from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from pypdf import PdfWriter
@@ -75,6 +76,19 @@ class DecisionVersionFinalTests(APITestCase):
         self.assertEqual(respuesta.status_code, status.HTTP_201_CREATED, respuesta.data)
         # La nueva entrega queda sin decision, lista para que el comite la revise
         self.assertIsNone(self.client.get(f'/api/articulos/{self.articulo.pk}/').data['decision_final'])
+
+    def test_avisa_por_correo_al_autor_la_decision(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.decidir({'decision': 'rechazar', 'comentario': 'Falta la bibliografia.'})
+        self.assertIn('versión final rechazada', mail.outbox[0].body)
+        self.assertIn('Fecha límite', mail.outbox[0].body)
+
+        DecisionVersionFinal.objects.all().delete()
+        with self.captureOnCommitCallbacks(execute=True):
+            self.decidir({'decision': 'aprobar'})
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertEqual(mail.outbox[1].to, [self.autor.correo])
+        self.assertIn('fue aprobado para publicación', mail.outbox[1].body)
 
     def test_sin_cesion_de_derechos_no_se_puede_decidir(self):
         self.final.cesion_copyright = ''
