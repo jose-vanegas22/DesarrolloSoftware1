@@ -52,7 +52,10 @@ class ResumenAutorTests(APITestCase):
         self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
         self.assertEqual(
             respuesta.data['totales'],
-            {'postulado': 2, 'en_revision': 0, 'aceptado': 1, 'rechazado': 1},
+            {
+                'postulado': 2, 'en_revision': 0, 'aceptado': 1, 'rechazado': 1,
+                'correccion_avalada': 0, 'correccion_no_avalada': 0, 'aprobado_publicacion': 0,
+            },
         )
 
     def test_lista_las_acciones_pendientes_con_su_fecha(self):

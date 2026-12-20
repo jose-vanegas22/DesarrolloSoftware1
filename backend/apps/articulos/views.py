@@ -7,7 +7,7 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from apps.usuarios.permissions import es_gestor, obtener_rol_activo
-from .models import Articulo, AsignacionRevision, Revision, VersionArticulo
+from .models import Articulo, AsignacionRevision, AvalCorreccion, Revision, VersionArticulo
 from .permissions import PermisoArticulos
 from .serializers import (
     ArticuloDetalleSerializer,
@@ -16,10 +16,13 @@ from .serializers import (
     AsignacionRevisionSerializer,
     AsignarRevisoresSerializer,
     ReemplazoPdfSerializer,
+    VersionCorregidaSerializer,
+    VersionFinalSerializer,
     VersionArticuloSerializer,
     RevisionSerializer,
+    AvalCorreccionSerializer,
 )
-from .services import enviar_correo_asignacion, registrar_revision, resumen_autor
+from .services import correccion_vigente, entregar_version_corregida, entregar_version_final, enviar_correo_asignacion, registrar_aval_correccion, registrar_revision, resumen_autor
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -105,6 +108,41 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
 
 
     @extend_schema(
+        summary='Avalar la version corregida',
+        description='Solo con rol activo de comite y asignacion al articulo, sin autoria propia. '
+                    'Exige el ID de la ultima version corregida y un comentario no vacio. '
+                    'Una decision por revisor y version. Dos votos coincidentes actualizan el estado '
+                    'sin esperar al tercero; el tercer revisor puede registrar su decision.',
+        request=AvalCorreccionSerializer,
+        responses={201: AvalCorreccionSerializer},
+    )
+    @action(detail=True, methods=['post'], url_path='aval-correccion', serializer_class=AvalCorreccionSerializer)
+    def avalar_correccion(self, request, pk=None):
+        articulo = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        aval = registrar_aval_correccion(request, articulo, serializer.validated_data)
+        return Response(AvalCorreccionSerializer(aval).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(
+        summary='Consultar avales de la correccion vigente',
+        description='Autor: solo sus articulos. Comite y administrador: consulta sin identidades de revisores. '
+                    'Un revisor asignado debe registrar su aval de esta version antes de consultar los demas. '
+                    'El estado se consulta en el detalle del articulo. Sin version corregida devuelve una lista vacia.',
+        responses={200: AvalCorreccionSerializer(many=True)},
+    )
+    @action(detail=True, methods=['get'], url_path='avales-correccion')
+    def avales_correccion(self, request, pk=None):
+        articulo = self.get_object()
+        version = correccion_vigente(articulo)
+        avales = AvalCorreccion.objects.filter(version=version)
+        if obtener_rol_activo(request) == 'comite':
+            asignacion = articulo.asignaciones_revision.filter(revisor=request.user).first()
+            if asignacion and not avales.filter(asignacion=asignacion).exists():
+                raise PermissionDenied('Podras ver los demas avales cuando entregues el tuyo.')
+        return Response(AvalCorreccionSerializer(avales, many=True).data)
+
+    @extend_schema(
         summary='Resumen del autor',
         description='Solo con rol activo de autor. Devuelve cuántos de sus artículos hay en cada estado, '
                     'sus acciones pendientes con la fecha límite y las próximas fechas límite de sus conferencias.',
@@ -153,6 +191,32 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
         if hasattr(articulo, 'ponencia'):  # Un articulo deshabilitado sale de la agenda
             articulo.ponencia.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @extend_schema(summary='Entregar una version corregida',
+        description='El autor responsable con rol de autor puede entregar un PDF de hasta 10 MB antes del '
+                    'cierre de correcciones. Cada entrega conserva la anterior y devuelve el ID de la nueva version.',
+        responses={201: VersionCorregidaSerializer})
+    @action(detail=True, methods=['post'], url_path='version-corregida', serializer_class=VersionCorregidaSerializer,
+            parser_classes=[MultiPartParser])
+    def version_corregida(self, request, pk=None):
+        articulo = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        version = entregar_version_corregida(articulo, request.user, serializer.validated_data['archivo'])
+        return Response(self.get_serializer(version).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(summary='Entregar la version final',
+        description='Solo el autor responsable con rol de autor, tras el aval de la correccion vigente y antes '
+                    'del cierre final. Enviar archivo y cesion_copyright en multipart, ambos PDF de hasta 10 MB.',
+        responses={201: VersionFinalSerializer})
+    @action(detail=True, methods=['post'], url_path='version-final', serializer_class=VersionFinalSerializer,
+            parser_classes=[MultiPartParser])
+    def version_final(self, request, pk=None):
+        articulo = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        version = entregar_version_final(articulo, request.user, **serializer.validated_data)
+        return Response(self.get_serializer(version).data, status=status.HTTP_201_CREATED)
 
     @extend_schema(summary='Subir PDF inicial',
                 description='Solo el autor responsable, dentro del plazo de postulación. Solo PDF del tamaño máximo permitido.')
@@ -241,6 +305,8 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
             revisores = serializer.validated_data['revisores']
 
             with transaction.atomic():
+                # Comparte el bloqueo con los votos para no cambiar revisores durante un aval.
+                Articulo.objects.select_for_update().get(pk=articulo.pk)
                 actuales = {
                     asignacion.revisor_id: asignacion
                     for asignacion in articulo.asignaciones_revision.select_for_update()
