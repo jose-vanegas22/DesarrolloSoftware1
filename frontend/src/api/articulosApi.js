@@ -29,3 +29,6 @@ export const getRevisores = (id) => api.get(`/articulos/${id}/revisores/`);
 
 
 export const asignarRevisores = (id, revisores) => api.post(`/articulos/${id}/revisores/`, { revisores });
+
+export const registrarAvalCorreccion = (id, datos) => api.post(`/articulos/${id}/aval-correccion/`, datos); // HU-62: el revisor avala o no la version corregida
+export const getAvalesCorreccion = (id) => api.get(`/articulos/${id}/avales-correccion/`);
