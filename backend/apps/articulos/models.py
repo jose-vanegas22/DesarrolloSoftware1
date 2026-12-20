@@ -16,6 +16,9 @@ class Articulo(models.Model):
         EN_REVISION = 'en_revision', 'En revisión'
         ACEPTADO = 'aceptado', 'Aceptado'
         RECHAZADO = 'rechazado', 'Rechazado'
+        CORRECCION_AVALADA = 'correccion_avalada', 'Corrección avalada'
+        CORRECCION_NO_AVALADA = 'correccion_no_avalada', 'Corrección no avalada'
+        APROBADO_PUBLICACION = 'aprobado_publicacion', 'Aprobado para publicación'
 
     evento = models.ForeignKey('eventos.Evento', on_delete=models.PROTECT, related_name='articulos') # Evita borrar eventos que tengan articulos asociados
     autor_responsable = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='articulos') # Evita borrar usuarios que tengan articulos asociados
@@ -23,7 +26,7 @@ class Articulo(models.Model):
     resumen = models.TextField()
     palabras_clave = models.CharField(max_length=255)
     linea_tematica = models.CharField(max_length=30, choices=LineaTematica.choices)
-    estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.POSTULADO)
+    estado = models.CharField(max_length=30, choices=Estado.choices, default=Estado.POSTULADO)
     activo = models.BooleanField(default=True)
     creado = models.DateTimeField(auto_now_add=True)
     actualizado = models.DateTimeField(auto_now=True)
@@ -70,6 +73,7 @@ class VersionArticulo(models.Model):
     articulo = models.ForeignKey(Articulo, on_delete=models.CASCADE, related_name='versiones')
     tipo = models.CharField(max_length=20, choices=Tipo.choices)
     archivo = models.FileField(upload_to=ruta_pdf)
+    cesion_copyright = models.FileField(upload_to=ruta_pdf, blank=True)
     creado = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -110,3 +114,22 @@ class Revision(models.Model):
 
     def __str__(self):
         return f'{self.asignacion} - {self.get_decision_display()}'
+
+
+# HU-62: conserva el aval de cada entrega sin modificar la revision inicial.
+class AvalCorreccion(models.Model):
+    class Decision(models.TextChoices):
+        AVALA = 'avala', 'Avala'
+        NO_AVALA = 'no_avala', 'No avala'
+
+    asignacion = models.ForeignKey(AsignacionRevision, on_delete=models.PROTECT, related_name='avales')
+    version = models.ForeignKey(VersionArticulo, on_delete=models.PROTECT, related_name='avales')
+    decision = models.CharField(max_length=10, choices=Decision.choices)
+    comentarios = models.TextField()
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['creado', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['asignacion', 'version'], name='aval_unico_por_asignacion_version'),
+        ]

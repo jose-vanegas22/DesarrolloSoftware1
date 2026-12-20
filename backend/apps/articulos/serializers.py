@@ -1,13 +1,24 @@
+from pypdf import PdfReader
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 from apps.eventos.models import FechaLimite
 from apps.usuarios.models import Usuario
-from .models import MAX_ARTICULOS_POR_REVISOR, Articulo, AsignacionRevision, Autor, VersionArticulo, Revision
-from .services import validar_revisor, validar_plazo_revision
+from .models import MAX_ARTICULOS_POR_REVISOR, Articulo, AsignacionRevision, Autor, AvalCorreccion, VersionArticulo, Revision
+from .services import validar_revisor, validar_plazo_revision, correccion_vigente
 from rest_framework.exceptions import APIException
 from drf_spectacular.utils import extend_schema_field
+
+class AvalCorreccionSerializer(serializers.ModelSerializer):
+    # El cliente indica el PDF que vio; el servicio exige que siga vigente.
+    version = serializers.IntegerField(source='version_id', min_value=1)
+
+    class Meta:
+        model = AvalCorreccion
+        fields = ['id', 'version', 'decision', 'comentarios', 'creado']
+        read_only_fields = ['id', 'creado']
+
 
 class CoautorSerializer(serializers.ModelSerializer):
     class Meta:
@@ -123,12 +134,13 @@ class ArticuloSerializer(serializers.ModelSerializer):
 class ArticuloDetalleSerializer(ArticuloSerializer):
     autores = serializers.SerializerMethodField()
     fecha_pdf = serializers.SerializerMethodField()
+    version_corregida_vigente = serializers.SerializerMethodField()
     postulacion_abierta = serializers.BooleanField(source='evento.postulacion_abierta', read_only=True)
     evaluacion = serializers.SerializerMethodField()
 
 
     class Meta(ArticuloSerializer.Meta):
-        fields = ArticuloSerializer.Meta.fields + ['autores', 'fecha_pdf', 'postulacion_abierta', 'evaluacion']
+        fields = ArticuloSerializer.Meta.fields + ['autores', 'fecha_pdf', 'version_corregida_vigente', 'postulacion_abierta', 'evaluacion']
 
     @extend_schema_field(serializers.DictField())
     def get_evaluacion(self, articulo):
@@ -147,6 +159,11 @@ class ArticuloDetalleSerializer(ArticuloSerializer):
     def get_autores(self, articulo):
         return CoautorSerializer(articulo.autores.order_by('id'), many=True).data
 
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
+    def get_version_corregida_vigente(self, articulo):
+        version = correccion_vigente(articulo)
+        return version.pk if version else None
+
     @extend_schema_field(serializers.DateTimeField(allow_null=True))
     def get_fecha_pdf(self, articulo):
         version = articulo.versiones.filter(tipo=VersionArticulo.Tipo.INICIAL).last()
@@ -161,7 +178,7 @@ class ArticuloEdicionSerializer(serializers.ModelSerializer):
 
 
 # Se agrego para subir los PDF de los articulos, valida que sea PDF y que no supere el tamaño maximo
-class VersionArticuloSerializer(serializers.ModelSerializer):
+class PdfArticuloSerializer(serializers.ModelSerializer):
     class Meta:
         model = VersionArticulo
         fields = ['id', 'tipo', 'archivo', 'creado']
@@ -179,6 +196,34 @@ class VersionArticuloSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Solo se permiten archivos PDF.')
         return archivo
 
+
+class VersionCorregidaSerializer(PdfArticuloSerializer):
+    def validate_archivo(self, archivo):
+        archivo = super().validate_archivo(archivo)
+        try:
+            lector = PdfReader(archivo, strict=True)
+            lector.trailer.raw_get('/Root')
+            if not lector.is_encrypted:
+                lector.root_object['/Pages']
+        except Exception as error:
+            # Un documento malformado puede producir distintos errores en el lector.
+            raise serializers.ValidationError('El archivo no tiene una estructura PDF valida.') from error
+        finally:
+            archivo.seek(0)
+        return archivo
+
+
+class VersionFinalSerializer(VersionCorregidaSerializer):
+    cesion_copyright = serializers.FileField(required=True, write_only=True)
+
+    class Meta(VersionCorregidaSerializer.Meta):
+        fields = [*VersionCorregidaSerializer.Meta.fields, 'cesion_copyright']
+
+    def validate_cesion_copyright(self, archivo):
+        return self.validate_archivo(archivo)
+
+
+class VersionArticuloSerializer(PdfArticuloSerializer):
     def validate(self, attrs):
         articulo = self.context['articulo']
         if not articulo.evento.postulacion_abierta:
