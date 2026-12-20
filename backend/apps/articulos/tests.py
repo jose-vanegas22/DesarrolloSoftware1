@@ -33,7 +33,7 @@ class EvaluacionArticuloTests(APITestCase):
             resumen='Resumen', palabras_clave='prueba', linea_tematica='sistemas_software',
         )
         VersionArticulo.objects.create(articulo=self.articulo, tipo='inicial', archivo='prueba.pdf')
-        self.asignaciones = [AsignacionRevision.objects.create(articulo=self.articulo, revisor=u) for u in self.revisores]
+        self.asignaciones = [AsignacionRevision.objects.create(articulo=self.articulo, revisor=u, estado='aceptada') for u in self.revisores]
         self.url = f'/api/articulos/{self.articulo.pk}/evaluacion/'
         self.datos = {'decision': 'aceptar', 'comentarios': 'Contribución clara y bien sustentada.'}
         self.autenticar(self.revisores[0])
@@ -213,7 +213,7 @@ class EvaluacionArticuloTests(APITestCase):
             self.autenticar(revisor)
             self.assertEqual(self.client.post(self.url, self.datos).status_code, 201)
         extra = Usuario.objects.create_user('extra@example.com', es_comite=True)
-        AsignacionRevision.objects.create(articulo=self.articulo, revisor=extra)
+        AsignacionRevision.objects.create(articulo=self.articulo, revisor=extra, estado='aceptada')
         self.autenticar(extra)
         self.assertEqual(self.client.post(self.url, {**self.datos, 'decision': 'rechazar'}).status_code, 400)
         self.assertEqual(Revision.objects.count(), 3)
@@ -226,7 +226,7 @@ class EvaluacionArticuloTests(APITestCase):
             resumen='Resumen', palabras_clave='prueba', linea_tematica='sistemas_software',
         )
         for revisor in self.revisores:
-            asignacion = AsignacionRevision.objects.create(articulo=otro, revisor=revisor)
+            asignacion = AsignacionRevision.objects.create(articulo=otro, revisor=revisor, estado='aceptada')
             Revision.objects.create(asignacion=asignacion, **self.datos)
         self.assertEqual(self.client.post(self.url, self.datos).status_code, 201)
         self.articulo.refresh_from_db()
@@ -615,7 +615,7 @@ class AvalCorreccionTests(APITestCase):
         )
         self.inicial = VersionArticulo.objects.create(articulo=self.articulo, tipo='inicial', archivo='inicial.pdf')
         self.version = VersionArticulo.objects.create(articulo=self.articulo, tipo='corregida', archivo='corregida.pdf')
-        self.asignaciones = [AsignacionRevision.objects.create(articulo=self.articulo, revisor=u) for u in self.revisores]
+        self.asignaciones = [AsignacionRevision.objects.create(articulo=self.articulo, revisor=u, estado='aceptada') for u in self.revisores]
         # El aval debe coexistir con las evaluaciones iniciales ya registradas.
         for a in self.asignaciones:
             Revision.objects.create(asignacion=a, version=self.inicial, decision='aceptar', comentarios='Inicial aceptada')
@@ -826,7 +826,7 @@ class AvalCorreccionConcurrenteTests(APITransactionTestCase):
         )
         version = VersionArticulo.objects.create(articulo=articulo, tipo='corregida', archivo='corregida.pdf')
         for usuario in revisores:
-            AsignacionRevision.objects.create(articulo=articulo, revisor=usuario)
+            AsignacionRevision.objects.create(articulo=articulo, revisor=usuario, estado='aceptada')
         url = f'/api/articulos/{articulo.pk}/aval-correccion/'
         datos = {'version': version.pk, 'decision': 'avala', 'comentarios': 'Correccion atendida'}
 
@@ -889,7 +889,7 @@ class EntregarVersionCorregidaTests(APITestCase):
         anterior = VersionArticulo.objects.get(pk=primera.data['id'])
         evaluadores = [Usuario.objects.create_user(f'r{i}@corregida.test', es_comite=True) for i in range(3)]
         for revisor in evaluadores:
-            AsignacionRevision.objects.create(articulo=self.articulo, revisor=revisor)
+            AsignacionRevision.objects.create(articulo=self.articulo, revisor=revisor, estado='aceptada')
         voto = {'version': anterior.pk, 'decision': 'avala', 'comentarios': 'Conforme'}
         for revisor in evaluadores[:2]:
             self.client.force_authenticate(user=revisor, token={'rol_activo': 'comite'})
@@ -979,7 +979,7 @@ class EntregarVersionFinalTests(APITestCase):
         self.corregida = self.articulo.versiones.create(tipo='corregida', archivo='corregida.pdf')
         for i in range(3):
             revisor = Usuario.objects.create_user(f'r{i}@final.test', es_comite=True)
-            asignacion = AsignacionRevision.objects.create(articulo=self.articulo, revisor=revisor)
+            asignacion = AsignacionRevision.objects.create(articulo=self.articulo, revisor=revisor, estado='aceptada')
             if i < 2:
                 AvalCorreccion.objects.create(asignacion=asignacion, version=self.corregida,
                                              decision='avala', comentarios='Conforme')

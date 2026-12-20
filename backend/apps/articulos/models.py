@@ -84,8 +84,17 @@ class VersionArticulo(models.Model):
 
 
 class AsignacionRevision(models.Model):
+    # HU-74: el revisor acepta o rechaza la asignacion antes de evaluar
+    class Estado(models.TextChoices):
+        PENDIENTE = 'pendiente', 'Pendiente de respuesta'
+        ACEPTADA = 'aceptada', 'Aceptada'
+        RECHAZADA = 'rechazada', 'Rechazada'
+
     articulo = models.ForeignKey(Articulo, on_delete=models.PROTECT, related_name='asignaciones_revision')
     revisor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='asignaciones_revision')
+    estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.PENDIENTE)
+    motivo_rechazo = models.TextField(blank=True)
+    respondido = models.DateTimeField(null=True, blank=True)
     creado = models.DateTimeField(auto_now_add=True)
 
     class Meta:

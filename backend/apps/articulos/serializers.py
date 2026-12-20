@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework import serializers
 from apps.eventos.models import FechaLimite
 from apps.usuarios.models import Usuario
+from apps.usuarios.permissions import obtener_rol_activo
 from .models import MAX_ARTICULOS_POR_REVISOR, Articulo, AsignacionRevision, Autor, AvalCorreccion, DecisionVersionFinal, VersionArticulo, Revision
 from .services import validar_revisor, validar_plazo_revision, correccion_vigente, version_final_vigente
 from rest_framework.exceptions import APIException
@@ -43,11 +44,24 @@ class AsignacionRevisionSerializer(serializers.ModelSerializer):
     revisor_nombre = serializers.CharField(source='revisor.nombres', read_only=True)
     revisor_apellidos = serializers.CharField(source='revisor.apellidos', read_only=True)
     revisor_correo = serializers.EmailField(source='revisor.correo', read_only=True)
+    estado_nombre = serializers.CharField(source='get_estado_display', read_only=True)
 
     class Meta:
         model = AsignacionRevision
-        fields = ['id', 'revisor', 'revisor_nombre', 'revisor_apellidos', 'revisor_correo', 'creado']
+        fields = ['id', 'revisor', 'revisor_nombre', 'revisor_apellidos', 'revisor_correo', 'estado', 'estado_nombre',
+                  'motivo_rechazo', 'respondido', 'creado']
         read_only_fields = fields
+
+
+# HU-74: respuesta del revisor a su asignacion; al rechazar el motivo es obligatorio.
+class RespuestaAsignacionSerializer(serializers.Serializer):
+    respuesta = serializers.ChoiceField(choices=['aceptar', 'rechazar'])
+    motivo = serializers.CharField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        if attrs['respuesta'] == 'rechazar' and not attrs.get('motivo', '').strip():
+            raise serializers.ValidationError({'motivo': 'Indica el motivo por el que rechazas la asignación.'})
+        return attrs
 
 
 class AsignarRevisoresSerializer(serializers.Serializer):
@@ -85,7 +99,11 @@ class AsignarRevisoresSerializer(serializers.Serializer):
                     f'{revisor} es autor o coautor del articulo y no puede revisarlo.'
                 )
         
-            asignados = AsignacionRevision.objects.filter(revisor=revisor).exclude(articulo=articulo).count()
+            # HU-74: quien rechazo este articulo no se vuelve a asignar, y lo rechazado no cuenta en su carga
+            if AsignacionRevision.objects.filter(articulo=articulo, revisor=revisor, estado=AsignacionRevision.Estado.RECHAZADA).exists():
+                raise serializers.ValidationError(f'{revisor} ya rechazó la revisión de este artículo.')
+            asignados = (AsignacionRevision.objects.filter(revisor=revisor).exclude(articulo=articulo)
+                         .exclude(estado=AsignacionRevision.Estado.RECHAZADA).count())
             if asignados >= MAX_ARTICULOS_POR_REVISOR:
                 raise serializers.ValidationError(
                     f'{revisor} ya tiene el maximo de {MAX_ARTICULOS_POR_REVISOR} articulos asignados.'
@@ -150,12 +168,22 @@ class ArticuloDetalleSerializer(ArticuloSerializer):
     version_corregida_vigente = serializers.SerializerMethodField()
     tiene_version_final = serializers.SerializerMethodField()
     decision_final = serializers.SerializerMethodField()
+    mi_asignacion = serializers.SerializerMethodField()
     postulacion_abierta = serializers.BooleanField(source='evento.postulacion_abierta', read_only=True)
     evaluacion = serializers.SerializerMethodField()
 
 
     class Meta(ArticuloSerializer.Meta):
-        fields = ArticuloSerializer.Meta.fields + ['autores', 'fecha_pdf', 'version_corregida_vigente', 'tiene_version_final', 'decision_final', 'postulacion_abierta', 'evaluacion']
+        fields = ArticuloSerializer.Meta.fields + ['autores', 'fecha_pdf', 'version_corregida_vigente', 'tiene_version_final', 'decision_final', 'mi_asignacion', 'postulacion_abierta', 'evaluacion']
+
+    # HU-74: la asignacion del revisor que consulta, para que acepte o rechace desde el detalle
+    @extend_schema_field(AsignacionRevisionSerializer(allow_null=True))
+    def get_mi_asignacion(self, articulo):
+        request = self.context['request']
+        if obtener_rol_activo(request) != 'comite':
+            return None
+        asignacion = articulo.asignaciones_revision.filter(revisor=request.user).first()
+        return AsignacionRevisionSerializer(asignacion).data if asignacion else None
 
     @extend_schema_field(serializers.DictField())
     def get_evaluacion(self, articulo):
