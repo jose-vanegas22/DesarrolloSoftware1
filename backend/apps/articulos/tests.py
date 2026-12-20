@@ -106,6 +106,13 @@ class EvaluacionArticuloTests(APITestCase):
                     self.articulo.refresh_from_db()
                     self.assertEqual(self.articulo.estado, 'en_revision' if i < 2 else estado)
 
+    def test_el_detalle_explica_en_texto_por_que_no_puede_evaluar(self):
+        self.evento.fechas_limite.filter(etapa='revision').update(fecha=timezone.now() - timedelta(days=1))
+
+        motivo = self.client.get(f'/api/articulos/{self.articulo.pk}/').data['evaluacion']['motivo']
+
+        self.assertEqual(motivo, 'La conferencia no está dentro del plazo de revisión.')
+
     def test_rechaza_fuera_del_plazo_o_sin_fechas(self):
         for etapa, desplazamiento in [('revision', -1), ('postulacion', 1)]:
             with self.subTest(etapa=etapa):
@@ -997,6 +1004,14 @@ class EntregarVersionFinalTests(APITestCase):
         self.assertEqual(self.articulo.versiones.filter(tipo='final').count(), 1)
         self.articulo.refresh_from_db()
         self.assertEqual(self.articulo.estado, 'correccion_avalada')
+
+    def test_el_detalle_indica_si_ya_hay_version_final(self):
+        detalle = f'/api/articulos/{self.articulo.pk}/'
+        self.assertFalse(self.client.get(detalle).data['tiene_version_final'])
+
+        self.entregar()
+
+        self.assertTrue(self.client.get(detalle).data['tiene_version_final'])
 
     def test_ambos_pdf_son_obligatorios_validos_y_tienen_limite_individual(self):
         for campo in self.pdfs:

@@ -9,6 +9,7 @@ import FormularioEvaluacion from "./components/FormularioEvaluacion";
 import ListaEvaluaciones from "./components/ListaEvaluaciones";
 import FormularioAvalCorreccion from "./components/FormularioAvalCorreccion";
 import ListaAvalesCorreccion from "./components/ListaAvalesCorreccion";
+import EntregaVersiones from "./components/EntregaVersiones";
 import "./ArticuloDetallePage.css";
 
 const formatearFecha = (fecha) =>
@@ -340,6 +341,18 @@ export default function ArticuloDetallePage() {
           )}
         </div>
       </div>
+
+      {/* HU-20 y HU-21. El key cambia con cada entrega, asi el formulario vuelve a quedar vacio */}
+      {esAutor && (
+        <EntregaVersiones
+          key={`${articulo.version_corregida_vigente}-${articulo.tiene_version_final}`}
+          articulo={articulo}
+          onEntregado={(texto) => {
+            setMensaje(texto);
+            recargarArticulo();
+          }}
+        />
+      )}
 
       {esComite && (
         <>

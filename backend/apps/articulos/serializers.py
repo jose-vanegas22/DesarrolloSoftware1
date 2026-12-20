@@ -135,12 +135,13 @@ class ArticuloDetalleSerializer(ArticuloSerializer):
     autores = serializers.SerializerMethodField()
     fecha_pdf = serializers.SerializerMethodField()
     version_corregida_vigente = serializers.SerializerMethodField()
+    tiene_version_final = serializers.SerializerMethodField()
     postulacion_abierta = serializers.BooleanField(source='evento.postulacion_abierta', read_only=True)
     evaluacion = serializers.SerializerMethodField()
 
 
     class Meta(ArticuloSerializer.Meta):
-        fields = ArticuloSerializer.Meta.fields + ['autores', 'fecha_pdf', 'version_corregida_vigente', 'postulacion_abierta', 'evaluacion']
+        fields = ArticuloSerializer.Meta.fields + ['autores', 'fecha_pdf', 'version_corregida_vigente', 'tiene_version_final', 'postulacion_abierta', 'evaluacion']
 
     @extend_schema_field(serializers.DictField())
     def get_evaluacion(self, articulo):
@@ -152,7 +153,9 @@ class ArticuloDetalleSerializer(ArticuloSerializer):
                 return {'puede_evaluar': False, 'motivo': 'Ya registraste tu evaluación.', 'revision': RevisionSerializer(revision).data}
             validar_plazo_revision(articulo)
         except APIException as error:
-            return {'puede_evaluar': False, 'motivo': str(error.detail), 'revision': None}
+            # ValidationError guarda sus mensajes en una lista: se toma el texto, no la lista
+            detalle = error.detail[0] if isinstance(error.detail, list) else error.detail
+            return {'puede_evaluar': False, 'motivo': str(detalle), 'revision': None}
         return {'puede_evaluar': True, 'motivo': '', 'revision': None}
 
     @extend_schema_field(CoautorSerializer(many=True))
@@ -163,6 +166,10 @@ class ArticuloDetalleSerializer(ArticuloSerializer):
     def get_version_corregida_vigente(self, articulo):
         version = correccion_vigente(articulo)
         return version.pk if version else None
+
+    # HU-21: la pantalla del autor lo usa para no ofrecer de nuevo la entrega final
+    def get_tiene_version_final(self, articulo) -> bool:
+        return articulo.versiones.filter(tipo=VersionArticulo.Tipo.FINAL).exists()
 
     @extend_schema_field(serializers.DateTimeField(allow_null=True))
     def get_fecha_pdf(self, articulo):
