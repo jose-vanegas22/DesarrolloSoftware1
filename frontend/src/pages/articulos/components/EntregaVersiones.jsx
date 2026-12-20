@@ -27,10 +27,12 @@ export default function EntregaVersiones({ articulo, onEntregado }) {
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
 
-  const puedeCorregir = ESTADOS_CORRECCION.includes(articulo.estado) && !articulo.tiene_version_final;
+  // Con una version final rechazada (HU-63) ya no se entrega otra corregida, solo otra final
+  const puedeCorregir =
+    ESTADOS_CORRECCION.includes(articulo.estado) && !articulo.tiene_version_final && !articulo.decision_final;
   const puedeEntregarFinal = articulo.estado === "correccion_avalada" && !articulo.tiene_version_final;
 
-  if (!puedeCorregir && !articulo.tiene_version_final) return null;
+  if (!puedeCorregir && !puedeEntregarFinal && !articulo.tiene_version_final) return null;
 
   const enviar = async (accion, texto) => {
     setError("");
@@ -99,8 +101,12 @@ export default function EntregaVersiones({ articulo, onEntregado }) {
 
       {puedeEntregarFinal && (
         <form className="detalle-reemplazo" onSubmit={handleFinal}>
-          <h3>Entregar versión final</h3>
-          <p className="detalle-aviso">La corrección fue avalada. Sube el PDF final y la cesión de derechos firmada.</p>
+          <h3>{articulo.decision_final ? "Entregar de nuevo la versión final" : "Entregar versión final"}</h3>
+          <p className="detalle-aviso">
+            {articulo.decision_final
+              ? "El comité rechazó la versión final. Sube el PDF corregido y la cesión de derechos firmada."
+              : "La corrección fue avalada. Sube el PDF final y la cesión de derechos firmada."}
+          </p>
           <div className="campo">
             <label htmlFor="pdf-final">PDF final (máximo 10 MB)</label>
             <input

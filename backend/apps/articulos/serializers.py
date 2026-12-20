@@ -5,10 +5,23 @@ from django.utils import timezone
 from rest_framework import serializers
 from apps.eventos.models import FechaLimite
 from apps.usuarios.models import Usuario
-from .models import MAX_ARTICULOS_POR_REVISOR, Articulo, AsignacionRevision, Autor, AvalCorreccion, VersionArticulo, Revision
-from .services import validar_revisor, validar_plazo_revision, correccion_vigente
+from .models import MAX_ARTICULOS_POR_REVISOR, Articulo, AsignacionRevision, Autor, AvalCorreccion, DecisionVersionFinal, VersionArticulo, Revision
+from .services import validar_revisor, validar_plazo_revision, correccion_vigente, version_final_vigente
 from rest_framework.exceptions import APIException
 from drf_spectacular.utils import extend_schema_field
+
+
+# HU-63: aprobar o rechazar la version final; al rechazar el comentario es obligatorio.
+class DecisionVersionFinalSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DecisionVersionFinal
+        fields = ['id', 'decision', 'comentario', 'creado']
+        read_only_fields = ['id', 'creado']
+
+    def validate(self, attrs):
+        if attrs['decision'] == DecisionVersionFinal.Decision.RECHAZAR and not attrs.get('comentario', '').strip():
+            raise serializers.ValidationError({'comentario': 'Debes explicar por qué rechazas la versión final.'})
+        return attrs
 
 class AvalCorreccionSerializer(serializers.ModelSerializer):
     # El cliente indica el PDF que vio; el servicio exige que siga vigente.
@@ -136,12 +149,13 @@ class ArticuloDetalleSerializer(ArticuloSerializer):
     fecha_pdf = serializers.SerializerMethodField()
     version_corregida_vigente = serializers.SerializerMethodField()
     tiene_version_final = serializers.SerializerMethodField()
+    decision_final = serializers.SerializerMethodField()
     postulacion_abierta = serializers.BooleanField(source='evento.postulacion_abierta', read_only=True)
     evaluacion = serializers.SerializerMethodField()
 
 
     class Meta(ArticuloSerializer.Meta):
-        fields = ArticuloSerializer.Meta.fields + ['autores', 'fecha_pdf', 'version_corregida_vigente', 'tiene_version_final', 'postulacion_abierta', 'evaluacion']
+        fields = ArticuloSerializer.Meta.fields + ['autores', 'fecha_pdf', 'version_corregida_vigente', 'tiene_version_final', 'decision_final', 'postulacion_abierta', 'evaluacion']
 
     @extend_schema_field(serializers.DictField())
     def get_evaluacion(self, articulo):
@@ -167,9 +181,19 @@ class ArticuloDetalleSerializer(ArticuloSerializer):
         version = correccion_vigente(articulo)
         return version.pk if version else None
 
-    # HU-21: la pantalla del autor lo usa para no ofrecer de nuevo la entrega final
+    # HU-21: la pantalla del autor lo usa para no ofrecer de nuevo la entrega final.
+    # HU-63: si el comite la rechazo, el autor puede entregarla otra vez.
     def get_tiene_version_final(self, articulo) -> bool:
-        return articulo.versiones.filter(tipo=VersionArticulo.Tipo.FINAL).exists()
+        final = version_final_vigente(articulo)
+        return bool(final) and not DecisionVersionFinal.objects.filter(
+            version=final, decision=DecisionVersionFinal.Decision.RECHAZAR,
+        ).exists()
+
+    # HU-63: decision sobre la ultima version final, para que el autor vea el resultado y el comentario
+    @extend_schema_field(DecisionVersionFinalSerializer(allow_null=True))
+    def get_decision_final(self, articulo):
+        decision = DecisionVersionFinal.objects.filter(version=version_final_vigente(articulo)).first()
+        return DecisionVersionFinalSerializer(decision).data if decision else None
 
     @extend_schema_field(serializers.DateTimeField(allow_null=True))
     def get_fecha_pdf(self, articulo):

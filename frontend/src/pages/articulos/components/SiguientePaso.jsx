@@ -36,11 +36,24 @@ const describir = (articulo, esAutor) => {
           "Ya se entregaron la versión final y la cesión de derechos.",
         ];
       }
+      // HU-63: el comite rechazo la ultima version final; el autor ve el comentario y puede entregarla de nuevo
+      if (articulo.decision_final?.decision === "rechazar") {
+        return [
+          "La versión final fue rechazada",
+          `Comentario del comité: ${articulo.decision_final.comentario}` +
+            (esAutor ? " Corrige y entrega de nuevo la versión final antes de la fecha límite." : ""),
+        ];
+      }
       return esAutor
         ? ["Entrega la versión final", "La corrección fue avalada. Sube la versión final y la cesión de derechos firmada."]
         : ["Esperando la versión final", "El autor debe entregar la versión final y la cesión de derechos."];
     case "aprobado_publicacion":
-      return ["Aprobado para publicación", "El proceso del artículo terminó."];
+      return [
+        "Aprobado para publicación",
+        articulo.decision_final?.comentario
+          ? `Comentario del comité: ${articulo.decision_final.comentario}`
+          : "El proceso del artículo terminó.",
+      ];
     default:
       return [articulo.estado_nombre, ""];
   }

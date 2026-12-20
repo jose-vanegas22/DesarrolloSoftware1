@@ -133,3 +133,19 @@ class AvalCorreccion(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['asignacion', 'version'], name='aval_unico_por_asignacion_version'),
         ]
+
+
+# HU-63: decision de un miembro del comite sobre una version final. Basta con una por version entregada.
+class DecisionVersionFinal(models.Model):
+    class Decision(models.TextChoices):
+        APROBAR = 'aprobar', 'Aprobada'
+        RECHAZAR = 'rechazar', 'Rechazada'
+
+    version = models.OneToOneField(VersionArticulo, on_delete=models.PROTECT, related_name='decision_final')
+    revisor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='decisiones_finales')
+    decision = models.CharField(max_length=10, choices=Decision.choices)
+    comentario = models.TextField(blank=True)  # Obligatorio al rechazar, lo valida el serializer
+    creado = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'{self.version} - {self.get_decision_display()}'
