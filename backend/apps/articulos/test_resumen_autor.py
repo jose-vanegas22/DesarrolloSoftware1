@@ -4,7 +4,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 from apps.eventos.models import Evento, FechaLimite
 from apps.usuarios.models import Usuario
-from .models import Articulo, VersionArticulo
+from .models import Articulo, DecisionVersionFinal, VersionArticulo
 
 
 # HU-28 (SCRUM-39): dashboard del autor
@@ -68,6 +68,24 @@ class ResumenAutorTests(APITestCase):
                 ('Aceptado', 'Entregar la versión corregida', self.corregida.fecha),
             ],
         )
+
+    def test_pide_la_version_final_si_falta_o_si_la_rechazaron(self):
+        final = FechaLimite.objects.create(evento=self.evento, etapa='version_final', fecha=timezone.now() + timedelta(days=30))
+        self.crear(self.autor, 'correccion_avalada', 'Sin final')
+        rechazada = self.crear(self.autor, 'correccion_avalada', 'Final rechazada')
+        version = VersionArticulo.objects.create(articulo=rechazada, tipo='final', archivo='f.pdf', cesion_copyright='c.pdf')
+        DecisionVersionFinal.objects.create(version=version, revisor=self.comite, decision='rechazar', comentario='No')
+        en_espera = self.crear(self.autor, 'correccion_avalada', 'Final entregada')
+        VersionArticulo.objects.create(articulo=en_espera, tipo='final', archivo='f.pdf', cesion_copyright='c.pdf')
+        self.crear(self.autor, 'correccion_no_avalada', 'No avalada')
+
+        pendientes = self.consultar(self.autor).data['pendientes']
+
+        self.assertIn(('No avalada', 'Entregar una nueva versión corregida', self.corregida.fecha),
+                      [(p['titulo'], p['accion'], p['fecha_limite']) for p in pendientes])
+        finales = [p['titulo'] for p in pendientes if p['accion'] == 'Entregar la versión final']
+        self.assertEqual(sorted(finales), ['Final rechazada', 'Sin final'])
+        self.assertTrue(all(p['fecha_limite'] == final.fecha for p in pendientes if p['titulo'] in finales))
 
     def test_no_lista_acciones_con_el_plazo_vencido(self):
         FechaLimite.objects.filter(pk=self.postulacion.pk).update(fecha=timezone.now() - timedelta(days=1))

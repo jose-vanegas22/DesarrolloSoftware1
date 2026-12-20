@@ -12,6 +12,9 @@ const ESTADOS = [
   { valor: "en_revision", texto: "En revisión", color: "#d97706", colorTexto: "#9a4f00" },
   { valor: "aceptado", texto: "Aceptados", color: "#15803d", colorTexto: "#15803d" },
   { valor: "rechazado", texto: "Rechazados", color: "#b6aab8", colorTexto: "#6b5f6e" },
+  { valor: "correccion_avalada", texto: "Corrección avalada", color: "#0e7490", colorTexto: "#0e7490" },
+  { valor: "correccion_no_avalada", texto: "Corrección no avalada", color: "#b91c1c", colorTexto: "#b91c1c" },
+  { valor: "aprobado_publicacion", texto: "Aprobados para publicación", color: "#166534", colorTexto: "#166534" },
 ];
 
 const formatearFecha = (fecha) =>

@@ -30,9 +30,9 @@ export default function ArticulosPorAsignar({ articulos, sesiones, onAsignado })
 
   return (
     <>
-      <h2 className="agenda-subtitulo">Artículos aceptados por asignar</h2>
+      <h2 className="agenda-subtitulo">Artículos aprobados por asignar</h2>
       {articulos.length === 0 ? (
-        <p>No hay artículos aceptados pendientes de asignar.</p>
+        <p>No hay artículos aprobados para publicación pendientes de asignar.</p>
       ) : (
         <div className="conferencias-tabla">
           <table>

@@ -30,9 +30,9 @@ def asignar_ponencia(sesion, articulo):
 
     if articulo.evento_id != sesion.evento_id:
         raise ValidationError({'articulo': 'El artículo no pertenece a la conferencia de esta sesión.'})
-    # Cuando exista el aval para presentacion (HU-62), este es el estado que se debe exigir
-    if articulo.estado != Articulo.Estado.ACEPTADO:
-        raise ValidationError({'articulo': 'Solo se pueden asignar artículos aceptados.'})
+    # Solo entra a la agenda el articulo con la version final aprobada (HU-63)
+    if articulo.estado != Articulo.Estado.APROBADO_PUBLICACION:
+        raise ValidationError({'articulo': 'Solo se pueden asignar artículos aprobados para publicación.'})
     if articulo.linea_tematica != sesion.linea_tematica:
         raise ValidationError({'articulo': 'El artículo no es de la línea temática de la sesión.'})
     if Ponencia.objects.filter(articulo=articulo).exists():
