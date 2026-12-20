@@ -24,7 +24,7 @@ from .serializers import (
     AvalCorreccionSerializer,
     DecisionVersionFinalSerializer,
 )
-from .services import correccion_vigente, decidir_version_final, entregar_version_corregida, entregar_version_final, enviar_correo_asignacion, graficos_conferencia, registrar_aval_correccion, registrar_revision, resumen_autor
+from .services import correccion_vigente, decidir_version_final, entregar_version_corregida, entregar_version_final, enviar_correo_asignacion, graficos_conferencia, historial_evaluaciones, registrar_aval_correccion, registrar_revision, resumen_autor
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -212,6 +212,18 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
                 raise PermissionDenied('Podrás ver las demás evaluaciones cuando entregues la tuya.')
 
         return Response(RevisionSerializer(revisiones, many=True).data)
+
+    @extend_schema(
+        summary='Historial de evaluaciones del artículo',
+        description='HU-64. Evaluaciones de la revisión, avales de cada versión corregida y decisiones sobre la '
+                    'versión final, ordenados por fecha. El autor solo ve sus artículos y nunca los nombres de los '
+                    'revisores; administrador y comité ven los nombres. Un revisor asignado ve los registros de los '
+                    'demás en cada etapa solo después de registrar el suyo.',
+        responses={200: OpenApiResponse(description='Lista de tipo, decision, comentario, creado y revisor')},
+    )
+    @action(detail=True, methods=['get'], url_path='historial')
+    def historial(self, request, pk=None):
+        return Response(historial_evaluaciones(request, self.get_object()))
 
 
 

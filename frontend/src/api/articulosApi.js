@@ -10,6 +10,7 @@ export const createArticulo = (datos) => api.post("/articulos/", datos); // Llam
 export const updateArticulo = (id, datos) => api.patch(`/articulos/${id}/`, datos); // PATCH: solo envia los campos que cambian
 export const descargarPdf = (id, version, documento) => api.get(`/articulos/${id}/descargar/`, { params: { version, documento } }); // Enlace temporal de 5 minutos. documento="cesion" trae la cesion de derechos
 export const getVersiones = (id) => api.get(`/articulos/${id}/versiones/`); // HU-22: historial de versiones
+export const getHistorialEvaluaciones = (id) => api.get(`/articulos/${id}/historial/`); // HU-64: evaluaciones, avales y decision final
 
 
 export const subirPdf = (id, archivo) => {
