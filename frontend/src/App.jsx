@@ -15,6 +15,7 @@ import ArticulosPage from "./pages/articulos/ArticulosPage";
 import ArticuloDetallePage from "./pages/articulos/ArticuloDetallePage";
 import AsignarRevisoresPage from "./pages/articulos/AsignarRevisoresPage";
 import EditarArticuloPage from "./pages/articulos/EditarArticuloPage";
+import MisRevisionesPage from "./pages/articulos/MisRevisionesPage";
 
 
 export default function App() {
@@ -88,6 +89,14 @@ export default function App() {
             element={
               <RutaProtegida roles={["autor"]}>
                 <PostularArticuloPage />
+              </RutaProtegida>
+            }
+          />
+          <Route
+            path="/mis-revisiones"
+            element={
+              <RutaProtegida roles={["comite"]}>
+                <MisRevisionesPage />
               </RutaProtegida>
             }
           />

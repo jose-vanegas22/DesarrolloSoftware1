@@ -25,7 +25,7 @@ from .serializers import (
     DecisionVersionFinalSerializer,
     RespuestaAsignacionSerializer,
 )
-from .services import correccion_vigente, decidir_version_final, entregar_version_corregida, entregar_version_final, enviar_correo_asignacion, graficos_conferencia, historial_evaluaciones, registrar_aval_correccion, registrar_revision, responder_asignacion, resumen_autor
+from .services import correccion_vigente, decidir_version_final, entregar_version_corregida, entregar_version_final, enviar_correo_asignacion, graficos_conferencia, historial_evaluaciones, mis_revisiones, registrar_aval_correccion, registrar_revision, responder_asignacion, resumen_autor
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -175,6 +175,17 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
             if asignacion and not avales.filter(asignacion=asignacion).exists():
                 raise PermissionDenied('Podras ver los demas avales cuando entregues el tuyo.')
         return Response(AvalCorreccionSerializer(avales, many=True).data)
+
+    @extend_schema(
+        summary='Mis revisiones asignadas',
+        description='HU-66. Solo con rol activo de comite. Asignaciones del usuario que consulta, sin rechazadas ni '
+                    'articulos deshabilitados, como pendiente (de aceptar), aceptada (sin evaluar) o evaluada, '
+                    'con la fecha limite de revision de la conferencia.',
+        responses={200: OpenApiResponse(description='Lista de asignaciones con su estado y fecha limite')},
+    )
+    @action(detail=False, methods=['get'], url_path='mis-revisiones')
+    def mis_revisiones(self, request):
+        return Response(mis_revisiones(request.user))
 
     @extend_schema(
         summary='Resumen del autor',
