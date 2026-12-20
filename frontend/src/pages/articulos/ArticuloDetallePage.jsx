@@ -1,7 +1,7 @@
 import { ArrowLeft, Ban, Pencil, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { getArticulo, reemplazarPdfArticulo, descargarPdf } from "../../api/articulosApi";
+import { getArticulo, reemplazarPdfArticulo } from "../../api/articulosApi";
 import { obtenerRolActivo } from "../../api/authApi";
 import QuitarCoautorModal from "./components/QuitarCoautorModal";
 import DeshabilitarArticuloModal from "./components/DeshabilitarArticuloModal";
@@ -10,6 +10,9 @@ import ListaEvaluaciones from "./components/ListaEvaluaciones";
 import FormularioAvalCorreccion from "./components/FormularioAvalCorreccion";
 import ListaAvalesCorreccion from "./components/ListaAvalesCorreccion";
 import EntregaVersiones from "./components/EntregaVersiones";
+import LineaTiempoArticulo from "./components/LineaTiempoArticulo";
+import SiguientePaso from "./components/SiguientePaso";
+import DocumentosArticulo from "./components/DocumentosArticulo";
 import "./ArticuloDetallePage.css";
 
 const formatearFecha = (fecha) =>
@@ -21,6 +24,8 @@ const formatearFecha = (fecha) =>
     minute: "2-digit",
   });
 
+// Estados en los que el comite todavia puede registrar la evaluacion inicial
+const ESTADOS_EVALUACION = ["postulado", "en_revision"];
 
 export default function ArticuloDetallePage() {
   const { id } = useParams();
@@ -40,6 +45,7 @@ export default function ArticuloDetallePage() {
   const [cargandoPdf, setCargandoPdf] = useState(false);
   const [errorPdf, setErrorPdf] = useState("");
   const [recargarAvalesKey, setRecargarAvalesKey] = useState(0);
+  const [pestana, setPestana] = useState("evaluaciones"); // Evaluaciones o avales de la correccion
   const inputArchivoRef = useRef(null);
 
   const recargarArticulo = async () => {
@@ -75,17 +81,6 @@ export default function ArticuloDetallePage() {
       setErrorResultado("No se pudo actualizar el resultado. Intenta de nuevo.");
     } finally {
       setActualizandoResultado(false);
-    }
-  };
-
-  // Se pide un enlace nuevo en cada clic, porque el enlace vence a los 5 minutos
-  const handleAbrirPdf = async () => {
-    setErrorPdf("");
-    try {
-      const { data } = await descargarPdf(articulo.id);
-      window.open(data.url, "_blank", "noopener");
-    } catch (err) {
-      setErrorPdf(err.response?.data?.detail || "No se pudo abrir el PDF.");
     }
   };
 
@@ -168,6 +163,9 @@ export default function ArticuloDetallePage() {
     );
   }
 
+  const hayAvales = Boolean(articulo.version_corregida_vigente);
+  const verAvales = pestana === "avales" && hayAvales;
+
   return (
     <section className="detalle-pagina">
       <div className="detalle-encabezado">
@@ -192,47 +190,10 @@ export default function ArticuloDetallePage() {
 
       {mensaje && <p className="mensaje-exito">{mensaje}</p>}
 
+      <LineaTiempoArticulo articulo={articulo} />
+
       <div className="detalle-columnas">
         <div className="detalle-columna">
-
-          {esComite ? (
-            <section className="detalle-tarjeta">
-              <h2>Resultado de la evaluación</h2>
-              <div className="detalle-resultado">
-                <span className={`detalle-etiqueta detalle-resultado-etiqueta${
-                  articulo.estado === "aceptado" ? " detalle-resultado-aceptado" :
-                    articulo.estado === "rechazado" ? " detalle-resultado-rechazado" : ""
-                }`}>
-                  {articulo.estado === "aceptado" ? "Aceptado" :
-                    articulo.estado === "rechazado" ? "Rechazado" : "Resultado pendiente"}
-                </span>
-                <p className="detalle-texto">
-                  {articulo.estado === "aceptado"
-                    ? "El artículo fue aceptado con al menos dos votos a favor entre las tres evaluaciones."
-                    : articulo.estado === "rechazado"
-                      ? "El artículo fue rechazado con al menos dos votos en contra entre las tres evaluaciones."
-                      : "El resultado se calcula automáticamente cuando se registran las tres evaluaciones."}
-                </p>
-              </div>
-              {errorResultado && <p className="mensaje-error">{errorResultado}</p>}
-              <button className="boton boton-secundario detalle-resultado-actualizar" type="button" onClick={handleActualizarResultado} disabled={actualizandoResultado}>
-                {actualizandoResultado ? "Actualizando..." : "Actualizar resultado"}
-              </button>
-            </section>
-          ) : (
-            <div className="detalle-tarjeta">
-              <h2>Estado del artículo</h2>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginTop: "0.5rem" }}>
-                <span className="detalle-etiqueta" style={{ fontSize: "1rem", padding: "0.4rem 0.8rem" }}>
-                  {articulo.estado_nombre || "Estado no disponible"}
-                </span>
-              </div>
-              <p className="detalle-texto" style={{ marginTop: "0.75rem", fontSize: "0.9rem", color: "#555" }}>
-                Etapa actual en la que se encuentra tu postulación.
-              </p>
-            </div>
-          )}
-
           <div className="detalle-tarjeta">
             <h2>Información</h2>
             <dl className="detalle-datos">
@@ -253,10 +214,8 @@ export default function ArticuloDetallePage() {
             <p className="detalle-texto">{articulo.resumen}</p>
             <h3>Palabras clave</h3>
             <p className="detalle-texto">{articulo.palabras_clave}</p>
-          </div>
 
-          <div className="detalle-tarjeta">
-            <h2>Autores</h2>
+            <h3>Autores</h3>
             <ul className="detalle-autores">
               {articulo.autores.map((autor, indice) => (
                 <li key={autor.id}>
@@ -285,90 +244,73 @@ export default function ArticuloDetallePage() {
             </ul>
           </div>
 
-          <ListaEvaluaciones
-            key={articulo.evaluacion?.revision ? "evaluado" : "pendiente"}
-            articuloId={articulo.id}
-          />
+          {/* Evaluaciones y avales se ven en pestañas, una a la vez */}
+          <section className="detalle-tarjeta detalle-pestanas">
+            <div className="detalle-pestanas-lista" role="tablist" aria-label="Revisión del artículo">
+              <button type="button" role="tab" aria-selected={!verAvales} onClick={() => setPestana("evaluaciones")}>
+                Evaluaciones
+              </button>
+              {hayAvales && (
+                <button type="button" role="tab" aria-selected={verAvales} onClick={() => setPestana("avales")}>
+                  Avales de la corrección
+                </button>
+              )}
+            </div>
+            {verAvales ? (
+              <ListaAvalesCorreccion
+                key={recargarAvalesKey}
+                articuloId={articulo.id}
+                estadoArticulo={articulo.estado}
+                esComite={esComite}
+              />
+            ) : (
+              <ListaEvaluaciones
+                key={articulo.evaluacion?.revision ? "evaluado" : "pendiente"}
+                articuloId={articulo.id}
+              />
+            )}
+          </section>
+        </div>
 
-          {/* Solo cuando el autor ya entrego una version corregida; el key la vuelve a cargar tras un aval */}
-          {articulo.version_corregida_vigente && (
-            <ListaAvalesCorreccion
-              key={recargarAvalesKey}
-              articuloId={articulo.id}
-              estadoArticulo={articulo.estado}
-              esComite={esComite}
+        <aside className="detalle-columna">
+          <SiguientePaso articulo={articulo} esAutor={esAutor}>
+            {esComite && (
+              <>
+                {errorResultado && <p className="mensaje-error">{errorResultado}</p>}
+                <button className="boton boton-secundario" type="button" onClick={handleActualizarResultado} disabled={actualizandoResultado}>
+                  {actualizandoResultado ? "Actualizando..." : "Actualizar estado"}
+                </button>
+              </>
+            )}
+          </SiguientePaso>
+
+          {/* HU-20 y HU-21. El key cambia con cada entrega, asi el formulario vuelve a quedar vacio */}
+          {esAutor && (
+            <EntregaVersiones
+              key={`${articulo.version_corregida_vigente}-${articulo.tiene_version_final}`}
+              articulo={articulo}
+              onEntregado={(texto) => {
+                setMensaje(texto);
+                recargarArticulo();
+              }}
             />
           )}
-        </div>
 
-        <div className="detalle-tarjeta">
-          <h2>Artículo en PDF</h2>
-          {articulo.fecha_pdf ? (
-            <p className="detalle-texto">Entregado el {formatearFecha(articulo.fecha_pdf)}</p>
-          ) : (
-            <p className="detalle-texto">Todavía no se ha entregado el PDF.</p>
+          {esComite && ESTADOS_EVALUACION.includes(articulo.estado) && (
+            <FormularioEvaluacion
+              key={articulo.id}
+              articuloId={articulo.id}
+              evaluacion={articulo.evaluacion}
+              onEvaluado={() => {
+                setMensaje("Evaluación registrada correctamente.");
+                getArticulo(id)
+                  .then(({ data }) => setArticulo(data))
+                  .catch(() => setMensaje("Evaluación registrada. Recarga la página para actualizar el estado del artículo."));
+              }}
+            />
           )}
 
-          {articulo.fecha_pdf && (
-            <button className="boton boton-secundario" type="button" onClick={handleAbrirPdf}>
-              Abrir PDF del artículo
-            </button>
-          )}
-          {errorPdf && <p className="mensaje-error">{errorPdf}</p>}
-
-          {esAutor && articulo.postulacion_abierta ? (
-            <form className="detalle-reemplazo" onSubmit={handleReemplazarPdf}>
-              <h3>Reemplazar archivo PDF</h3>
-              <div className="campo">
-                <label htmlFor="detalle-pdf">Nuevo archivo PDF (máximo 10 MB)</label>
-                <input
-                  id="detalle-pdf"
-                  ref={inputArchivoRef}
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  onChange={handleCambioArchivo}
-                />
-              </div>
-              {errorPdf && <p className="mensaje-error">{errorPdf}</p>}
-              <button className="boton boton-principal" type="submit" disabled={!nuevoArchivo || cargandoPdf}>
-                {cargandoPdf ? "Subiendo..." : "Subir nuevo PDF"}
-              </button>
-            </form>
-          ) : (
-            <p className="detalle-texto detalle-aviso">
-              El plazo para reemplazar el PDF ya terminó.
-            </p>
-          )}
-        </div>
-      </div>
-
-      {/* HU-20 y HU-21. El key cambia con cada entrega, asi el formulario vuelve a quedar vacio */}
-      {esAutor && (
-        <EntregaVersiones
-          key={`${articulo.version_corregida_vigente}-${articulo.tiene_version_final}`}
-          articulo={articulo}
-          onEntregado={(texto) => {
-            setMensaje(texto);
-            recargarArticulo();
-          }}
-        />
-      )}
-
-      {esComite && (
-        <>
-          <FormularioEvaluacion
-            key={articulo.id}
-            articuloId={articulo.id}
-            evaluacion={articulo.evaluacion}
-            onEvaluado={() => {
-              setMensaje("Evaluación registrada correctamente.");
-              getArticulo(id)
-                .then(({ data }) => setArticulo(data))
-                .catch(() => setMensaje("Evaluación registrada. Recarga la página para actualizar el estado del artículo."));
-            }}
-          />
-
-          {articulo.version_corregida_vigente && (
+          {esComite && hayAvales && (
             <FormularioAvalCorreccion
               key={`aval-${articulo.id}-${articulo.version_corregida_vigente}`}
               articuloId={articulo.id}
@@ -381,8 +323,34 @@ export default function ArticuloDetallePage() {
               }}
             />
           )}
-        </>
-      )}
+
+          {/* HU-22. El key cambia con cada entrega o reemplazo, asi la lista se vuelve a cargar */}
+          <DocumentosArticulo
+            key={`${articulo.fecha_pdf}-${articulo.version_corregida_vigente}-${articulo.tiene_version_final}`}
+            articuloId={articulo.id}
+          >
+            {esAutor && articulo.postulacion_abierta && (
+              <form className="detalle-reemplazo" onSubmit={handleReemplazarPdf}>
+                <h3>Reemplazar archivo PDF</h3>
+                <div className="campo">
+                  <label htmlFor="detalle-pdf">Nuevo archivo PDF (máximo 10 MB)</label>
+                  <input
+                    id="detalle-pdf"
+                    ref={inputArchivoRef}
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    onChange={handleCambioArchivo}
+                  />
+                </div>
+                {errorPdf && <p className="mensaje-error">{errorPdf}</p>}
+                <button className="boton boton-principal" type="submit" disabled={!nuevoArchivo || cargandoPdf}>
+                  {cargandoPdf ? "Subiendo..." : "Subir nuevo PDF"}
+                </button>
+              </form>
+            )}
+          </DocumentosArticulo>
+        </aside>
+      </div>
 
       {coautorQuitado && (
         <QuitarCoautorModal

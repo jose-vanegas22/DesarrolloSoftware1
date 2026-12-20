@@ -283,6 +283,208 @@
   color: var(--color-texto-secundario);
 }
 
+/* Linea de tiempo del proceso del articulo */
+.linea-tiempo {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  overflow-x: auto;
+}
+
+.linea-paso {
+  flex: 1 0 96px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+/* Linea que une cada paso con el anterior */
+.linea-paso::before {
+  content: "";
+  position: absolute;
+  top: 15px;
+  right: 50%;
+  width: 100%;
+  height: 3px;
+  background: var(--color-borde);
+}
+
+.linea-paso:first-child::before {
+  display: none;
+}
+
+.linea-paso-hecho::before,
+.linea-paso-actual::before,
+.linea-paso-error::before {
+  background: var(--color-principal);
+}
+
+.linea-marca {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--color-borde);
+  border-radius: 50%;
+  background: var(--color-fondo);
+  color: var(--color-texto-secundario);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.linea-paso-hecho .linea-marca {
+  border-color: var(--color-principal);
+  background: var(--color-principal);
+  color: #ffffff;
+}
+
+.linea-paso-actual .linea-marca {
+  border-color: var(--color-principal);
+  background: #efe8f2;
+  color: var(--color-principal);
+}
+
+.linea-paso-error .linea-marca {
+  border-color: var(--color-error);
+  background: #fbeeee;
+  color: var(--color-error);
+}
+
+.linea-nombre {
+  padding: 0 4px;
+  font-size: 0.75rem;
+  color: var(--color-texto-secundario);
+}
+
+.linea-paso-hecho .linea-nombre,
+.linea-paso-actual .linea-nombre {
+  color: var(--color-texto);
+}
+
+.linea-paso-actual .linea-nombre,
+.linea-paso-error .linea-nombre {
+  font-weight: 700;
+}
+
+.linea-paso-error .linea-nombre {
+  color: var(--color-error);
+}
+
+/* Siguiente paso: resaltado, porque es lo primero que el usuario debe ver */
+.detalle-siguiente {
+  border: 2px solid var(--color-principal);
+  background: #efe8f2;
+}
+
+.detalle-siguiente h2 {
+  padding-bottom: 0;
+  border-bottom: none;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-principal);
+}
+
+.detalle-siguiente strong {
+  font-size: 1.05rem;
+}
+
+/* Pestañas de evaluaciones y avales */
+.detalle-pestanas-lista {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-borde);
+}
+
+.detalle-pestanas-lista button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: none;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-texto-secundario);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.detalle-pestanas-lista button[aria-selected="true"] {
+  border-bottom-color: var(--color-principal);
+  color: var(--color-principal);
+}
+
+/* Las listas ya traen su propia tarjeta: dentro de las pestañas se quitan el marco y el titulo repetido */
+.detalle-pestanas .detalle-tarjeta {
+  padding: 0;
+  border: none;
+  box-shadow: none;
+}
+
+.detalle-pestanas .detalle-tarjeta > h2 {
+  display: none;
+}
+
+/* Documentos: historial de versiones (HU-22) */
+.detalle-documentos {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.detalle-documentos li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-borde);
+  border-radius: 12px;
+}
+
+.detalle-documento-icono {
+  flex-shrink: 0;
+  color: var(--color-principal);
+}
+
+.detalle-documento-nombre {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 0.88rem;
+}
+
+.detalle-documento-nombre span {
+  font-size: 0.75rem;
+  color: var(--color-texto-secundario);
+}
+
+.detalle-vigente {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #dcefe2;
+  color: var(--color-exito);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.detalle-documentos .boton {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+}
+
 @media (max-width: 900px) {
   .detalle-columnas,
   .detalle-datos {
