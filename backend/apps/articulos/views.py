@@ -21,8 +21,9 @@ from .serializers import (
     VersionArticuloSerializer,
     RevisionSerializer,
     AvalCorreccionSerializer,
+    DecisionVersionFinalSerializer,
 )
-from .services import correccion_vigente, entregar_version_corregida, entregar_version_final, enviar_correo_asignacion, registrar_aval_correccion, registrar_revision, resumen_autor
+from .services import correccion_vigente, decidir_version_final, entregar_version_corregida, entregar_version_final, enviar_correo_asignacion, registrar_aval_correccion, registrar_revision, resumen_autor
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -123,6 +124,22 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
         serializer.is_valid(raise_exception=True)
         aval = registrar_aval_correccion(request, articulo, serializer.validated_data)
         return Response(AvalCorreccionSerializer(aval).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(
+        summary='Aprobar o rechazar la version final',
+        description='HU-63. Solo comite, sin autoria propia. Exige la version final y la cesion de derechos entregadas. '
+                    'Basta una decision por version. Al aprobar el articulo queda aprobado para publicacion; '
+                    'al rechazar el comentario es obligatorio y el autor puede volver a entregar la version final.',
+        request=DecisionVersionFinalSerializer,
+        responses={201: DecisionVersionFinalSerializer},
+    )
+    @action(detail=True, methods=['post'], url_path='decision-final', serializer_class=DecisionVersionFinalSerializer)
+    def decision_final(self, request, pk=None):
+        articulo = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        decision = decidir_version_final(request, articulo, serializer.validated_data)
+        return Response(DecisionVersionFinalSerializer(decision).data, status=status.HTTP_201_CREATED)
 
     @extend_schema(
         summary='Consultar avales de la correccion vigente',

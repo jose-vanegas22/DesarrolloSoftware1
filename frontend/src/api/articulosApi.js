@@ -33,6 +33,7 @@ export const asignarRevisores = (id, revisores) => api.post(`/articulos/${id}/re
 
 export const registrarAvalCorreccion = (id, datos) => api.post(`/articulos/${id}/aval-correccion/`, datos); // HU-62: el revisor avala o no la version corregida
 export const getAvalesCorreccion = (id) => api.get(`/articulos/${id}/avales-correccion/`);
+export const decidirVersionFinal = (id, datos) => api.post(`/articulos/${id}/decision-final/`, datos); // HU-63: el comite aprueba o rechaza la version final
 
 // HU-20: el autor entrega la version corregida de un articulo aceptado
 export const entregarVersionCorregida = (id, archivo) => {

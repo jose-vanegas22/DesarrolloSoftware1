@@ -3,7 +3,7 @@ from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from apps.eventos.models import FechaLimite
 from apps.usuarios.permissions import obtener_rol_activo
-from .models import Articulo, AsignacionRevision, AvalCorreccion, Revision, VersionArticulo
+from .models import Articulo, AsignacionRevision, AvalCorreccion, DecisionVersionFinal, Revision, VersionArticulo
 import logging
 from smtplib import SMTPException
 from django.conf import settings
@@ -52,6 +52,30 @@ def validar_revisor(request, articulo):
 
 def correccion_vigente(articulo):
     return articulo.versiones.filter(tipo=VersionArticulo.Tipo.CORREGIDA).order_by('-creado', '-pk').first()
+
+
+def version_final_vigente(articulo):
+    return articulo.versiones.filter(tipo=VersionArticulo.Tipo.FINAL).order_by('-creado', '-pk').first()
+
+
+# HU-63: un miembro del comite aprueba o rechaza la ultima version final entregada.
+@transaction.atomic
+def decidir_version_final(request, articulo, datos):
+    articulo = Articulo.objects.select_for_update().get(pk=articulo.pk, activo=True)
+    if obtener_rol_activo(request) != 'comite':
+        raise PermissionDenied('Debes usar el rol de comité para decidir.')
+    if articulo.autor_responsable_id == request.user.pk or articulo.autores.filter(correo__iexact=request.user.correo).exists():
+        raise PermissionDenied('No puedes decidir sobre un artículo del que eres autor.')
+    final = version_final_vigente(articulo)
+    if articulo.estado != Articulo.Estado.CORRECCION_AVALADA or final is None or not final.cesion_copyright:
+        raise ValidationError('El artículo debe tener la versión final y la cesión de derechos entregadas.')
+    if DecisionVersionFinal.objects.filter(version=final).exists():
+        raise ValidationError('Esta versión final ya tiene una decisión.')
+    decision = DecisionVersionFinal.objects.create(version=final, revisor=request.user, **datos)
+    if decision.decision == DecisionVersionFinal.Decision.APROBAR:
+        articulo.estado = Articulo.Estado.APROBADO_PUBLICACION
+        articulo.save(update_fields=['estado', 'actualizado'])
+    return decision
 
 
 def entregar_version_corregida(articulo, autor, archivo):
@@ -106,7 +130,11 @@ def entregar_version_final(articulo, autor, archivo, cesion_copyright):
             ).first()
             if limite is None or timezone.now() >= limite.fecha:
                 raise ValidationError('La entrega de la version final no esta abierta.')
-            if articulo.versiones.filter(tipo=VersionArticulo.Tipo.FINAL).exists():
+            # HU-63: solo se puede volver a entregar si el comite rechazo la ultima version final.
+            final = version_final_vigente(articulo)
+            if final and not DecisionVersionFinal.objects.filter(
+                version=final, decision=DecisionVersionFinal.Decision.RECHAZAR,
+            ).exists():
                 raise ValidationError('Ya se registro una entrega final para este articulo.')
 
             version = VersionArticulo(articulo=articulo, tipo=VersionArticulo.Tipo.FINAL)

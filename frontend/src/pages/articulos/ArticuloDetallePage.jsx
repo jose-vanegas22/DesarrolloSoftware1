@@ -13,6 +13,7 @@ import EntregaVersiones from "./components/EntregaVersiones";
 import LineaTiempoArticulo from "./components/LineaTiempoArticulo";
 import SiguientePaso from "./components/SiguientePaso";
 import DocumentosArticulo from "./components/DocumentosArticulo";
+import FormularioDecisionFinal from "./components/FormularioDecisionFinal";
 import "./ArticuloDetallePage.css";
 
 const formatearFecha = (fecha) =>
@@ -319,6 +320,17 @@ export default function ArticuloDetallePage() {
               onAvalRegistrado={() => {
                 setMensaje("Aval de versión corregida registrado correctamente.");
                 setRecargarAvalesKey((k) => k + 1);
+                recargarArticulo();
+              }}
+            />
+          )}
+
+          {/* HU-63: el comite decide cuando ya estan la version final y la cesion, y aun no hay decision */}
+          {esComite && articulo.estado === "correccion_avalada" && articulo.tiene_version_final && !articulo.decision_final && (
+            <FormularioDecisionFinal
+              articuloId={articulo.id}
+              onDecidido={(texto) => {
+                setMensaje(texto);
                 recargarArticulo();
               }}
             />
