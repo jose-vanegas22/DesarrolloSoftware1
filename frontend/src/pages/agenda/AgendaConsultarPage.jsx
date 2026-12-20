@@ -26,7 +26,7 @@ export default function AgendaConsultaPage() {
   const [version, setVersion] = useState(0); // Al cambiar, se vuelve a cargar la agenda
   const [mensaje, setMensaje] = useState("");
   const [errorAccion, setErrorAccion] = useState("");
-  const [pendientes, setPendientes] = useState(null); // Aceptados sin sesion que se advierten antes de publicar
+  const [pendientes, setPendientes] = useState(null); // Aprobados sin sesion que se advierten antes de publicar
   const [enviando, setEnviando] = useState(false);
   const [sesionAbiertaId, setSesionAbiertaId] = useState(null);
 
@@ -71,7 +71,7 @@ export default function AgendaConsultaPage() {
   const publicar = () =>
     ejecutar(() => publicarAgenda(id), "La agenda quedó publicada. Los autores ya pueden consultarla.");
 
-  // Antes de publicar se revisa si quedan aceptados sin sesion, para advertirlo
+  // Antes de publicar se revisa si quedan aprobados sin sesion, para advertirlo
   const handlePublicar = async () => {
     setErrorAccion("");
     try {
@@ -126,8 +126,8 @@ export default function AgendaConsultaPage() {
         <div className="agenda-confirmacion" role="alert">
           <p>
             {pendientes === 1
-              ? "Queda 1 artículo aceptado sin sesión."
-              : `Quedan ${pendientes} artículos aceptados sin sesión.`}{" "}
+              ? "Queda 1 artículo aprobado sin sesión."
+              : `Quedan ${pendientes} artículos aprobados sin sesión.`}{" "}
             Si publicas ahora, no aparecerán en la agenda. ¿Publicar de todos modos?
           </p>
           <div className="conferencia-modal-acciones">

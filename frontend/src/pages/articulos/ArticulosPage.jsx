@@ -15,6 +15,9 @@ const ESTADOS = [
   { valor: "en_revision", texto: "En revisión" },
   { valor: "aceptado", texto: "Aceptado" },
   { valor: "rechazado", texto: "Rechazado" },
+  { valor: "correccion_avalada", texto: "Corrección avalada" },
+  { valor: "correccion_no_avalada", texto: "Corrección no avalada" },
+  { valor: "aprobado_publicacion", texto: "Aprobado para publicación" },
 ];
 
 export default function ArticulosPage() {

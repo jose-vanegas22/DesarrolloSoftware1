@@ -65,7 +65,7 @@ class SesionViewSet(viewsets.ModelViewSet):
 
     @extend_schema(
         summary='Asignar un artículo a la sesión',
-        description='Solo con rol activo de administrador o comité. El artículo debe estar aceptado, habilitado, '
+        description='Solo con rol activo de administrador o comité. El artículo debe estar aprobado para publicación, habilitado, '
                     'ser de la misma conferencia y línea temática, y no estar ya en la agenda. La hora se calcula '
                     'en el siguiente espacio libre de 45 minutos, sin cruzar a un autor con otra de sus ponencias.',
         request=AsignarPonenciaSerializer,
@@ -80,15 +80,15 @@ class SesionViewSet(viewsets.ModelViewSet):
         return Response(PonenciaSerializer(ponencia).data, status=status.HTTP_201_CREATED)
 
     @extend_schema(
-        summary='Artículos aceptados sin sesión',
-        description='Solo con rol activo de administrador o comité. Artículos aceptados y habilitados que todavía '
+        summary='Artículos aprobados sin sesión',
+        description='Solo con rol activo de administrador o comité. Artículos aprobados para publicación y habilitados que todavía '
                     'no están en la agenda. Se filtra por conferencia con evento=<id>.',
         parameters=[OpenApiParameter('evento', int, description='Id de la conferencia')],
         responses={200: ArticuloPorAsignarSerializer(many=True)},
     )
     @action(detail=False, methods=['get'], url_path='articulos-por-asignar')
     def articulos_por_asignar(self, request):
-        articulos = Articulo.objects.filter(activo=True, estado=Articulo.Estado.ACEPTADO, ponencia__isnull=True)
+        articulos = Articulo.objects.filter(activo=True, estado=Articulo.Estado.APROBADO_PUBLICACION, ponencia__isnull=True)
         evento = request.query_params.get('evento')
         if evento and evento.isdigit():
             articulos = articulos.filter(evento_id=evento)
@@ -188,7 +188,7 @@ class PublicacionAgendaView(APIView):
     @extend_schema(
         summary='Publicar la agenda',
         description='Solo con rol activo de administrador o comité. Requiere al menos una ponencia asignada. '
-                    'Devuelve cuántos artículos aceptados quedaron sin sesión.',
+                    'Devuelve cuántos artículos aprobados quedaron sin sesión.',
         request=None,
         responses={200: OpenApiResponse(description='agenda_publicada y articulos_sin_sesion')},
     )
@@ -200,7 +200,7 @@ class PublicacionAgendaView(APIView):
         evento.agenda_publicada = True
         evento.save(update_fields=['agenda_publicada', 'actualizado'])
         sin_sesion = Articulo.objects.filter(
-            evento=evento, activo=True, estado=Articulo.Estado.ACEPTADO, ponencia__isnull=True,
+            evento=evento, activo=True, estado=Articulo.Estado.APROBADO_PUBLICACION, ponencia__isnull=True,
         ).count()
         return Response({'agenda_publicada': True, 'articulos_sin_sesion': sin_sesion})
 

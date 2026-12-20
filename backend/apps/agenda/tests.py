@@ -196,11 +196,12 @@ class PonenciasTests(APITestCase):
         cls.aceptado_3 = cls.crear(cls.otro_autor)
         cls.otra_linea = cls.crear(cls.otro_autor, linea='sistemas_inteligentes')
         cls.postulado = cls.crear(cls.otro_autor, estado='postulado')
+        cls.solo_aceptado = cls.crear(cls.otro_autor, estado='aceptado')  # Le falta la version final aprobada
         cls.deshabilitado = cls.crear(cls.otro_autor)
         Articulo.objects.filter(pk=cls.deshabilitado.pk).update(activo=False)
 
     @classmethod
-    def crear(cls, autor, estado='aceptado', linea='sistemas_software'):
+    def crear(cls, autor, estado='aprobado_publicacion', linea='sistemas_software'):
         return Articulo.objects.create(
             evento=cls.evento, autor_responsable=autor, titulo='Articulo', resumen='Resumen',
             palabras_clave='prueba', linea_tematica=linea, estado=estado,
@@ -231,7 +232,7 @@ class PonenciasTests(APITestCase):
         self.assertIn('cupo', str(respuesta.data['articulo']))
 
     def test_rechaza_otra_linea_no_aceptados_y_deshabilitados(self):
-        for articulo in [self.otra_linea, self.postulado, self.deshabilitado]:
+        for articulo in [self.otra_linea, self.postulado, self.solo_aceptado, self.deshabilitado]:
             with self.subTest(articulo=articulo.pk):
                 self.assertEqual(self.asignar(articulo).status_code, status.HTTP_400_BAD_REQUEST)
         self.assertFalse(Ponencia.objects.exists())
@@ -400,7 +401,7 @@ class ConsultarAgendaTests(APITestCase):
     def crear_articulo(cls, titulo, autores):
         articulo = Articulo.objects.create(
             evento=cls.evento, autor_responsable=cls.autor, titulo=titulo, resumen='Resumen',
-            palabras_clave='prueba', linea_tematica='sistemas_software', estado='aceptado',
+            palabras_clave='prueba', linea_tematica='sistemas_software', estado='aprobado_publicacion',
         )
         for indice, nombre in enumerate(autores):
             Autor.objects.create(articulo=articulo, nombre=nombre, afiliacion='Univalle', correo=f'a{indice}{articulo.pk}@correo.com')
@@ -477,14 +478,14 @@ class PublicarAgendaTests(APITestCase):
         cls.comite = Usuario.objects.create_user('comite@correo.com', es_comite=True)
         cls.autor = Usuario.objects.create_user('autor@correo.com', es_autor=True)
         programado = cls.crear_articulo()
-        cls.crear_articulo()  # Aceptado que se queda sin sesion
+        cls.crear_articulo()  # Aprobado que se queda sin sesion
         Ponencia.objects.create(sesion=sesion, articulo=programado, hora_inicio='09:00', hora_fin='09:45')
 
     @classmethod
     def crear_articulo(cls):
         return Articulo.objects.create(
             evento=cls.evento, autor_responsable=cls.autor, titulo='Articulo', resumen='Resumen',
-            palabras_clave='prueba', linea_tematica='sistemas_software', estado='aceptado',
+            palabras_clave='prueba', linea_tematica='sistemas_software', estado='aprobado_publicacion',
         )
 
     def setUp(self):
@@ -558,7 +559,7 @@ class CorreoCambiosAgendaTests(APITestCase):
         autor = Usuario.objects.create_user('autor@correo.com', es_autor=True)
         cls.articulo = Articulo.objects.create(
             evento=cls.evento, autor_responsable=autor, titulo='Mi articulo', resumen='Resumen',
-            palabras_clave='prueba', linea_tematica='sistemas_software', estado='aceptado',
+            palabras_clave='prueba', linea_tematica='sistemas_software', estado='aprobado_publicacion',
         )
         Autor.objects.create(articulo=cls.articulo, nombre='Ana Autora', afiliacion='Univalle', correo='autor@correo.com')
         Autor.objects.create(articulo=cls.articulo, nombre='Carla Coautora', afiliacion='Univalle', correo='coautora@correo.com')

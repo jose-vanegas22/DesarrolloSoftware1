@@ -315,7 +315,7 @@ def resumen_autor(usuario):
     articulos = (
         Articulo.objects.filter(autor_responsable=usuario, activo=True)
         .select_related('evento')
-        .prefetch_related('evento__fechas_limite', 'versiones')
+        .prefetch_related('evento__fechas_limite', 'versiones__decision_final')
     )
     ahora = timezone.now()
 
@@ -324,12 +324,20 @@ def resumen_autor(usuario):
     for articulo in articulos:
         totales[articulo.estado] += 1
 
-        tipos = {version.tipo for version in articulo.versiones.all()}
+        versiones = sorted(articulo.versiones.all(), key=lambda v: (v.creado, v.pk))
+        tipos = {version.tipo for version in versiones}
+        finales = [v for v in versiones if v.tipo == VersionArticulo.Tipo.FINAL]
+        # La version final se entrega si no hay ninguna o si el comite rechazo la ultima (HU-63)
+        decision = getattr(finales[-1], 'decision_final', None) if finales else None
+        falta_final = not finales or (decision and decision.decision == DecisionVersionFinal.Decision.RECHAZAR)
         if articulo.estado == Articulo.Estado.POSTULADO and VersionArticulo.Tipo.INICIAL not in tipos:
             accion, etapa = 'Subir el PDF inicial', FechaLimite.Etapa.POSTULACION
         elif articulo.estado == Articulo.Estado.ACEPTADO and VersionArticulo.Tipo.CORREGIDA not in tipos:
             accion, etapa = 'Entregar la versión corregida', FechaLimite.Etapa.VERSION_CORREGIDA
-        # "Entregar la version final" se agrega cuando exista el estado de aval para presentacion (HU-62)
+        elif articulo.estado == Articulo.Estado.CORRECCION_NO_AVALADA:
+            accion, etapa = 'Entregar una nueva versión corregida', FechaLimite.Etapa.VERSION_CORREGIDA
+        elif articulo.estado == Articulo.Estado.CORRECCION_AVALADA and falta_final:
+            accion, etapa = 'Entregar la versión final', FechaLimite.Etapa.VERSION_FINAL
         else:
             continue
 
