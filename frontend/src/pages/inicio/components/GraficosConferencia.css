@@ -9,6 +9,11 @@
   min-width: 0; /* Deja que ApexCharts se ajuste al ancho de la tarjeta */
 }
 
+/* HU-27: los indicadores ocupan toda la fila, encima de los graficos */
+.graficos-indicadores {
+  grid-column: 1 / -1;
+}
+
 .graficos-vacio {
   padding: 32px 0;
   text-align: center;
