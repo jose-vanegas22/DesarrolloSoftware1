@@ -20,17 +20,6 @@ const formatearFecha = (fecha) =>
     minute: "2-digit",
   });
 
-const obtenerVersionCorregidaId = (articulo) => {
-  if (!articulo) return null;
-  return (
-    articulo.version_corregida_id ??
-    articulo.version_corregida?.id ??
-    articulo.version_actual?.id ??
-    articulo.version_actual_id ??
-    articulo.version_id ??
-    null
-  );
-};
 
 export default function ArticuloDetallePage() {
   const { id } = useParams();
@@ -178,8 +167,6 @@ export default function ArticuloDetallePage() {
     );
   }
 
-  const versionCorregidaId = obtenerVersionCorregidaId(articulo);
-
   return (
     <section className="detalle-pagina">
       <div className="detalle-encabezado">
@@ -302,12 +289,15 @@ export default function ArticuloDetallePage() {
             articuloId={articulo.id}
           />
 
-          <ListaAvalesCorreccion
-            articuloId={articulo.id}
-            estadoArticulo={articulo.estado}
-            esComite={esComite}
-            recargarKey={recargarAvalesKey}
-          />
+          {/* Solo cuando el autor ya entrego una version corregida; el key la vuelve a cargar tras un aval */}
+          {articulo.version_corregida_vigente && (
+            <ListaAvalesCorreccion
+              key={recargarAvalesKey}
+              articuloId={articulo.id}
+              estadoArticulo={articulo.estado}
+              esComite={esComite}
+            />
+          )}
         </div>
 
         <div className="detalle-tarjeta">
@@ -365,18 +355,19 @@ export default function ArticuloDetallePage() {
             }}
           />
 
-          <FormularioAvalCorreccion
-            key={`aval-${articulo.id}-${versionCorregidaId ?? "sin-version"}`}
-            articuloId={articulo.id}
-            versionId={versionCorregidaId}
-            estadoArticulo={articulo.estado}
-            avalRegistrado={articulo.aval_correccion_usuario ?? null}
-            onAvalRegistrado={() => {
-              setMensaje("Aval de versión corregida registrado correctamente.");
-              setRecargarAvalesKey((k) => k + 1);
-              recargarArticulo();
-            }}
-          />
+          {articulo.version_corregida_vigente && (
+            <FormularioAvalCorreccion
+              key={`aval-${articulo.id}-${articulo.version_corregida_vigente}`}
+              articuloId={articulo.id}
+              versionId={articulo.version_corregida_vigente}
+              estadoArticulo={articulo.estado}
+              onAvalRegistrado={() => {
+                setMensaje("Aval de versión corregida registrado correctamente.");
+                setRecargarAvalesKey((k) => k + 1);
+                recargarArticulo();
+              }}
+            />
+          )}
         </>
       )}
 

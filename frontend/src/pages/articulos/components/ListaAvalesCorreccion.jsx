@@ -7,7 +7,8 @@ const ETIQUETA_ESTADO = {
   correccion_no_avalada: "Corrección no avalada",
 };
 
-export default function ListaAvalesCorreccion({ articuloId, estadoArticulo, esComite, recargarKey = 0 }) {
+// Para volver a cargarla, la pagina le cambia el key: asi el componente se crea de nuevo con sus estados iniciales
+export default function ListaAvalesCorreccion({ articuloId, estadoArticulo, esComite }) {
   const [avales, setAvales] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [pendienteVotoPropio, setPendienteVotoPropio] = useState(false);
@@ -15,9 +16,6 @@ export default function ListaAvalesCorreccion({ articuloId, estadoArticulo, esCo
 
   useEffect(() => {
     let activo = true;
-    setCargando(true);
-    setError("");
-    setPendienteVotoPropio(false);
 
     getAvalesCorreccion(articuloId)
       .then(({ data }) => {
@@ -43,7 +41,7 @@ export default function ListaAvalesCorreccion({ articuloId, estadoArticulo, esCo
     return () => {
       activo = false;
     };
-  }, [articuloId, esComite, recargarKey]);
+  }, [articuloId, esComite]);
 
   return (
     <section className="detalle-tarjeta">

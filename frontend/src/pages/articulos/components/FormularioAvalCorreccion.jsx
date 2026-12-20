@@ -20,7 +20,8 @@ export default function FormularioAvalCorreccion({
   const habilitado =
     puedeAvalar &&
     !avalActual &&
-    estadoArticulo === "aceptado" &&
+    // El tercer revisor puede votar aunque con dos votos iguales el estado ya haya cambiado
+    ["aceptado", "correccion_avalada", "correccion_no_avalada"].includes(estadoArticulo) &&
     Boolean(versionId);
 
   const handleSubmit = async (event) => {

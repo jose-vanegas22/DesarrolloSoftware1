@@ -1,21 +1,15 @@
 import api from "./axios";
 
-export const getArticulos = (filtros) => api.get("/articulos/", { params: filtros });
+export const getArticulos = (filtros) => api.get("/articulos/", { params: filtros }); // Para traer o listar
 export const getArticulo = (id) => api.get(`/articulos/${id}/`);
-export const createArticulo = (datos) => api.post("/articulos/", datos);
-export const updateArticulo = (id, datos) => api.patch(`/articulos/${id}/`, datos);
-export const deshabilitarArticulo = (id) => api.post(`/articulos/${id}/deshabilitar/`);
-
+export const deshabilitarArticulo = (id) => api.post(`/articulos/${id}/deshabilitar/`); // Solo administrador o comite. No se puede deshacer
 export const evaluarArticulo = (id, datos) => api.post(`/articulos/${id}/evaluacion/`, datos);
-export const getEvaluaciones = (id) => api.get(`/articulos/${id}/evaluaciones/`);
-
-export const asignarRevisores = (id, datos) => api.post(`/articulos/${id}/revisores/`, datos);
-export const getRevisores = (id) => api.get(`/articulos/${id}/revisores/`);
-
+export const getEvaluaciones = (id) => api.get(`/articulos/${id}/evaluaciones/`); // El autor consulta las evaluaciones de su articulo
 export const quitarCoautor = (id, autorId) => api.delete(`/articulos/${id}/autores/${autorId}/`);
+export const createArticulo = (datos) => api.post("/articulos/", datos); // Llama al endpoint para crear un articulo
+export const updateArticulo = (id, datos) => api.patch(`/articulos/${id}/`, datos); // PATCH: solo envia los campos que cambian
+export const descargarPdf = (id, version) => api.get(`/articulos/${id}/descargar/`, { params: { version } }); // Enlace temporal de 5 minutos
 
-export const descargarPdf = (id, version) =>
-  api.get(`/articulos/${id}/pdf/`, { params: version ? { version } : {} });
 
 export const subirPdf = (id, archivo) => {
   const datos = new FormData();
@@ -24,11 +18,17 @@ export const subirPdf = (id, archivo) => {
 };
 
 export const reemplazarPdfArticulo = (id, formData) => {
-  return api.patch(`/articulos/${id}/reemplazar-pdf/`, formData);
+  return api.patch(`/articulos/${id}/reemplazar-pdf/`, formData, {
+    headers: {
+      "Content-Type": "multipart/form-data",
+    },
+  });
 };
 
-export const registrarAvalCorreccion = (id, datos) =>
-  api.post(`/articulos/${id}/aval-correccion/`, datos);
+export const getRevisores = (id) => api.get(`/articulos/${id}/revisores/`);
 
-export const getAvalesCorreccion = (id) =>
-  api.get(`/articulos/${id}/avales-correccion/`);
+
+export const asignarRevisores = (id, revisores) => api.post(`/articulos/${id}/revisores/`, { revisores });
+
+export const registrarAvalCorreccion = (id, datos) => api.post(`/articulos/${id}/aval-correccion/`, datos); // HU-62: el revisor avala o no la version corregida
+export const getAvalesCorreccion = (id) => api.get(`/articulos/${id}/avales-correccion/`);
