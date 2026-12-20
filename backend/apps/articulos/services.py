@@ -5,7 +5,7 @@ from django.db.models.functions import TruncDate
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from apps.eventos.models import FechaLimite
-from apps.usuarios.permissions import obtener_rol_activo
+from apps.usuarios.permissions import es_gestor, obtener_rol_activo
 from .models import Articulo, AsignacionRevision, AvalCorreccion, DecisionVersionFinal, Revision, VersionArticulo
 import logging
 from smtplib import SMTPException
@@ -59,6 +59,38 @@ def correccion_vigente(articulo):
 
 def version_final_vigente(articulo):
     return articulo.versiones.filter(tipo=VersionArticulo.Tipo.FINAL).order_by('-creado', '-pk').first()
+
+
+# HU-64: evaluaciones, avales y decisiones sobre la version final, de la mas antigua a la mas reciente.
+# Solo administrador y comite ven quien decidio; el autor nunca ve los nombres.
+def historial_evaluaciones(request, articulo):
+    revisiones = Revision.objects.filter(asignacion__articulo=articulo).select_related('asignacion__revisor')
+    avales = AvalCorreccion.objects.filter(asignacion__articulo=articulo).select_related('asignacion__revisor', 'version')
+    decisiones = DecisionVersionFinal.objects.filter(version__articulo=articulo).select_related('revisor')
+
+    # Un revisor asignado ve lo de los demas solo despues de registrar lo suyo, en cada etapa
+    propia = None
+    if obtener_rol_activo(request) == 'comite':
+        propia = articulo.asignaciones_revision.filter(revisor=request.user).first()
+    if propia:
+        if not revisiones.filter(asignacion=propia).exists():
+            revisiones = revisiones.none()
+        avales = avales.filter(version__in=AvalCorreccion.objects.filter(asignacion=propia).values('version'))
+
+    con_nombres = es_gestor(request)
+    nombre = lambda usuario: f'{usuario.nombres} {usuario.apellidos}'.strip() if con_nombres else None
+    registros = [
+        *({'tipo': 'evaluacion', 'tipo_nombre': 'Evaluación del artículo', 'decision': r.decision,
+           'decision_nombre': r.get_decision_display(), 'comentario': r.comentarios, 'creado': r.creado,
+           'revisor': nombre(r.asignacion.revisor)} for r in revisiones),
+        *({'tipo': 'aval_correccion', 'tipo_nombre': 'Aval de la versión corregida', 'decision': a.decision,
+           'decision_nombre': a.get_decision_display(), 'comentario': a.comentarios, 'creado': a.creado,
+           'revisor': nombre(a.asignacion.revisor)} for a in avales),
+        *({'tipo': 'decision_final', 'tipo_nombre': 'Decisión sobre la versión final', 'decision': d.decision,
+           'decision_nombre': d.get_decision_display(), 'comentario': d.comentario, 'creado': d.creado,
+           'revisor': nombre(d.revisor)} for d in decisiones),
+    ]
+    return sorted(registros, key=lambda registro: registro['creado'])
 
 
 # HU-63: un miembro del comite aprueba o rechaza la ultima version final entregada.

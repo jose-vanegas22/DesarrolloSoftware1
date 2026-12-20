@@ -14,6 +14,7 @@ import LineaTiempoArticulo from "./components/LineaTiempoArticulo";
 import SiguientePaso from "./components/SiguientePaso";
 import DocumentosArticulo from "./components/DocumentosArticulo";
 import FormularioDecisionFinal from "./components/FormularioDecisionFinal";
+import HistorialEvaluaciones from "./components/HistorialEvaluaciones";
 import "./ArticuloDetallePage.css";
 
 const formatearFecha = (fecha) =>
@@ -166,6 +167,7 @@ export default function ArticuloDetallePage() {
 
   const hayAvales = Boolean(articulo.version_corregida_vigente);
   const verAvales = pestana === "avales" && hayAvales;
+  const verHistorial = pestana === "historial";
 
   return (
     <section className="detalle-pagina">
@@ -245,10 +247,10 @@ export default function ArticuloDetallePage() {
             </ul>
           </div>
 
-          {/* Evaluaciones y avales se ven en pestañas, una a la vez */}
+          {/* Evaluaciones, avales e historial se ven en pestañas, una a la vez */}
           <section className="detalle-tarjeta detalle-pestanas">
             <div className="detalle-pestanas-lista" role="tablist" aria-label="Revisión del artículo">
-              <button type="button" role="tab" aria-selected={!verAvales} onClick={() => setPestana("evaluaciones")}>
+              <button type="button" role="tab" aria-selected={!verAvales && !verHistorial} onClick={() => setPestana("evaluaciones")}>
                 Evaluaciones
               </button>
               {hayAvales && (
@@ -256,8 +258,17 @@ export default function ArticuloDetallePage() {
                   Avales de la corrección
                 </button>
               )}
+              <button type="button" role="tab" aria-selected={verHistorial} onClick={() => setPestana("historial")}>
+                Historial
+              </button>
             </div>
-            {verAvales ? (
+            {verHistorial ? (
+              // HU-64. El key cambia con cada voto o decision, asi el historial se vuelve a cargar
+              <HistorialEvaluaciones
+                key={`${articulo.estado}-${recargarAvalesKey}-${Boolean(articulo.evaluacion?.revision)}`}
+                articuloId={articulo.id}
+              />
+            ) : verAvales ? (
               <ListaAvalesCorreccion
                 key={recargarAvalesKey}
                 articuloId={articulo.id}

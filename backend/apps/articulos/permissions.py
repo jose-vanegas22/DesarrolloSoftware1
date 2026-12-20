@@ -11,7 +11,7 @@ class PermisoArticulos(BasePermission):
             return rol is not None
         if view.action in ('deshabilitar', 'graficos'): # Los graficos del dashboard (HU-73) son solo para administrador y comite
             return es_gestor(request)
-        if view.action in ('list', 'retrieve', 'evaluaciones', 'descargar', 'versiones'): # Consultar la lista, el detalle, las evaluaciones o descargar el PDF se permite a cualquier rol valido
+        if view.action in ('list', 'retrieve', 'evaluaciones', 'descargar', 'versiones', 'historial'): # Consultar la lista, el detalle, las evaluaciones o descargar el PDF se permite a cualquier rol valido
             return rol is not None
         if view.action in ('revisores', 'evaluar', 'decision_final'): # Asignar/consultar revisores, evaluar y decidir la version final (HU-63) queda solo para el comite
             return rol == 'comite'
