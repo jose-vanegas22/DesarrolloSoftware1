@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router";
-import { obtenerRoles, seleccionarRol } from "../../api/authApi";
+import { obtenerRolActivo, obtenerRoles, seleccionarRol } from "../../api/authApi";
 import "./SeleccionarRolPage.css";
 
 const ETIQUETAS = {
@@ -14,8 +14,13 @@ export default function SeleccionarRolPage() {
   const [error, setError] = useState("");
   const navigate = useNavigate();
   const roles = obtenerRoles();
+  const rolActivo = obtenerRolActivo();
 
   const handleSeleccionar = async (rol) => {
+    if (rol === rolActivo) {
+      navigate("/inicio", { replace: true });
+      return;
+    }
     setError("");
     setEnviando(true);
 
@@ -33,20 +38,34 @@ export default function SeleccionarRolPage() {
   return (
     <main className="rol-pagina">
       <section className="rol-tarjeta">
-        <h1>¿Con qué rol quieres ingresar?</h1>
+        <h1>
+          {rolActivo ? "Cambiar de rol" : "¿Con qué rol quieres ingresar?"}
+        </h1>
         <p>Tus permisos dependerán del rol que elijas.</p>
 
         {roles.map((rol) => (
           <button
-            className="boton boton-secundario"
+            className={`boton boton-secundario ${rol === rolActivo ? "rol-actual" : ""}`}
             type="button"
             key={rol}
             disabled={enviando}
             onClick={() => handleSeleccionar(rol)}
           >
             {ETIQUETAS[rol]}
+            {rol === rolActivo && " (Rol actual)"}
           </button>
         ))}
+
+        {rolActivo && (
+          <button
+            className="boton boton-secundario"
+            type="button"
+            disabled={enviando}
+            onClick={() => navigate("/inicio", { replace: true })}
+          >
+            Volver
+          </button>
+        )}
 
         {error && <p className="mensaje-error">{error}</p>}
       </section>

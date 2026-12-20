@@ -22,3 +22,7 @@
   margin: 0;
   color: var(--color-texto-secundario);
 }
+.rol-actual {
+  font-weight: 700;
+  border-width: 2px;
+}

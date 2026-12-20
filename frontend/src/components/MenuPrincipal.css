@@ -184,3 +184,6 @@
   }
 
 }
+.menu-cerrar-sesion + .menu-cerrar-sesion {
+  margin-top: 8px;
+}

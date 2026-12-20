@@ -5,7 +5,9 @@ from django.contrib.auth import password_validation
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.tokens import RefreshToken
 from apps.articulos.models import Articulo
 from .models import Usuario, ROLES
 from .services import verificar_captcha
@@ -177,10 +179,22 @@ class LoginSerializer(TokenObtainPairSerializer): # Heredamos el token para aña
 class SeleccionarRolSerializer(serializers.Serializer):
     rol = serializers.ChoiceField(choices=ROLES) # Solo acepta administrador, comite o autor
 
+    # HU-94: el refresh de la sesion anterior, para invalidarlo al cambiar de rol
+    refresh = serializers.CharField(required=False, write_only=True)
+
     def validate_rol(self, value): # Verifica que el usuario tenga ese rol
         if value not in self.context['request'].user.roles:
             raise serializers.ValidationError('No tienes este rol.')
         return value
+
+    def validate_refresh(self, value):
+        try:
+            token = RefreshToken(value)
+        except TokenError:
+            raise serializers.ValidationError('La sesión anterior no es válida o ya expiró.')
+        if str(token.get('user_id')) != str(self.context['request'].user.pk):
+            raise serializers.ValidationError('La sesión anterior no pertenece a este usuario.')
+        return token
 
 # Solo sirve para que swagger documente la forma de la respuesta del login y de la seleccion del rol
 class SesionSerializer(serializers.Serializer):
