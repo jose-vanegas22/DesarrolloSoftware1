@@ -664,6 +664,15 @@ class AvalCorreccionTests(APITestCase):
         self.assertEqual(AvalCorreccion.objects.count(), 1)
         self.assertEqual(AvalCorreccion.objects.get().decision, 'avala')
 
+    def test_avisa_a_los_autores_solo_cuando_cambia_el_estado(self):
+        for i, voto in enumerate(('no_avala', 'no_avala', 'avala')):
+            with self.captureOnCommitCallbacks(execute=True):
+                self.votar(i, voto)
+        # El primer voto no decide y el tercero no cambia el estado: un solo correo
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.autor.correo])
+        self.assertIn('no recibió el aval', mail.outbox[0].body)
+
     def test_restriccion_de_base_impide_duplicados(self):
         self.votar(0)
         with self.assertRaises(IntegrityError), transaction.atomic():
