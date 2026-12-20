@@ -15,6 +15,7 @@ import SiguientePaso from "./components/SiguientePaso";
 import DocumentosArticulo from "./components/DocumentosArticulo";
 import FormularioDecisionFinal from "./components/FormularioDecisionFinal";
 import HistorialEvaluaciones from "./components/HistorialEvaluaciones";
+import RespuestaAsignacion from "./components/RespuestaAsignacion";
 import "./ArticuloDetallePage.css";
 
 const formatearFecha = (fecha) =>
@@ -308,7 +309,20 @@ export default function ArticuloDetallePage() {
             />
           )}
 
-          {esComite && ESTADOS_EVALUACION.includes(articulo.estado) && (
+          {/* HU-74: el revisor responde su asignacion; hasta aceptarla no ve el formulario de evaluacion */}
+          {esComite && articulo.mi_asignacion && articulo.mi_asignacion.estado !== "aceptada" && (
+            <RespuestaAsignacion
+              articuloId={articulo.id}
+              asignacion={articulo.mi_asignacion}
+              onRespondida={(texto) => {
+                setMensaje(texto);
+                recargarArticulo();
+              }}
+            />
+          )}
+
+          {esComite && ESTADOS_EVALUACION.includes(articulo.estado) &&
+            (!articulo.mi_asignacion || articulo.mi_asignacion.estado === "aceptada") && (
             <FormularioEvaluacion
               key={articulo.id}
               articuloId={articulo.id}

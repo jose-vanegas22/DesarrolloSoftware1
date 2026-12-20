@@ -28,6 +28,7 @@ export default function AsignarRevisoresPage() {
     const [articulo, setArticulo] = useState(null);
     const [comite, setComite] = useState([]);
     const [seleccionados, setSeleccionados] = useState([]);
+    const [asignaciones, setAsignaciones] = useState([]); // HU-74: respuesta de cada revisor
     const [error, setError] = useState("");
     const [mensaje, setMensaje] = useState("");
     const [guardando, setGuardando] = useState(false);
@@ -43,11 +44,17 @@ export default function AsignarRevisoresPage() {
 
 
         getRevisores(id)
-            .then(({ data }) => setSeleccionados(data.map((asignacion) => asignacion.revisor)))
+            .then(({ data }) => {
+                setAsignaciones(data);
+                // Quien rechazo deja su lugar libre para elegir a otro revisor
+                setSeleccionados(data.filter((a) => a.estado !== "rechazada").map((a) => a.revisor));
+            })
             .catch((err) => {
                 if (err.response?.status === 403) setError(err.response.data.detail);
             });
     }, [id]);
+
+    const rechazaron = asignaciones.filter((a) => a.estado === "rechazada").map((a) => a.revisor);
 
     const handleMarcar = (usuarioId) => {
         setMensaje("");
@@ -64,7 +71,8 @@ export default function AsignarRevisoresPage() {
         setMensaje("");
         setGuardando(true);
         try {
-            await asignarRevisores(id, seleccionados);
+            const { data } = await asignarRevisores(id, seleccionados);
+            setAsignaciones(data);
             setMensaje("Revisores asignados correctamente.");
         } catch (err) {
             setError(obtenerMensajeError(err));
@@ -117,6 +125,27 @@ export default function AsignarRevisoresPage() {
                 </p>
             )}
 
+            {/* HU-74: el comite ve quien acepto, rechazo o no ha respondido */}
+            {asignaciones.length > 0 && (
+                <div className="detalle-tarjeta">
+                    <h2>Respuesta de los revisores</h2>
+                    <ul className="detalle-autores">
+                        {asignaciones.map((asignacion) => (
+                            <li key={asignacion.id}>
+                                <div>
+                                    <strong>{asignacion.revisor_nombre} {asignacion.revisor_apellidos}</strong>
+                                    <span className="detalle-etiqueta">{asignacion.estado_nombre}</span>
+                                    {asignacion.motivo_rechazo && <p className="detalle-texto">Motivo: {asignacion.motivo_rechazo}</p>}
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                    {rechazaron.length > 0 && (
+                        <p className="detalle-texto">Elige otro miembro del comité para reemplazar a quien rechazó y guarda de nuevo.</p>
+                    )}
+                </div>
+            )}
+
             <form className="detalle-tarjeta" onSubmit={handleSubmit}>
 
                 <h2>{articulo.titulo}</h2>
@@ -136,13 +165,14 @@ export default function AsignarRevisoresPage() {
                                         <input
                                             type="checkbox"
                                             checked={marcado}
-                                            disabled={!marcado && seleccionados.length >= TOTAL_REVISORES}
+                                            disabled={rechazaron.includes(usuario.id) || (!marcado && seleccionados.length >= TOTAL_REVISORES)}
 
                                             onChange={() => handleMarcar(usuario.id)}
                                         />
                                         <span>
                                             <strong>{usuario.nombres} {usuario.apellidos}</strong>
                                             <small>{usuario.correo}</small>
+                                            {rechazaron.includes(usuario.id) && <small>Rechazó esta revisión</small>}
                                             {esEspecialista(usuario) ? (
                                                 <span className="detalle-etiqueta">Especialista</span>
                                             ) : (

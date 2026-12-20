@@ -50,6 +50,30 @@ def validar_revisor(request, articulo):
         raise PermissionDenied('No estás asignado como revisor de este artículo.')
     if articulo.autor_responsable_id == request.user.pk or articulo.autores.filter(correo__iexact=request.user.correo).exists():
         raise PermissionDenied('No puedes evaluar un artículo del que eres autor.')
+    # HU-74: solo evalua quien acepto la asignacion
+    if asignacion.estado == AsignacionRevision.Estado.RECHAZADA:
+        raise PermissionDenied('Rechazaste la asignación de este artículo.')
+    if asignacion.estado == AsignacionRevision.Estado.PENDIENTE:
+        raise PermissionDenied('Debes aceptar la asignación antes de evaluar el artículo.')
+    return asignacion
+
+
+# HU-74: el revisor asignado acepta o rechaza su asignacion antes de la fecha limite de revision.
+@transaction.atomic
+def responder_asignacion(request, articulo, datos):
+    asignacion = AsignacionRevision.objects.select_for_update().filter(articulo=articulo, revisor=request.user).first()
+    if asignacion is None:
+        raise PermissionDenied('No estás asignado como revisor de este artículo.')
+    if asignacion.estado != AsignacionRevision.Estado.PENDIENTE:
+        raise ValidationError('Ya respondiste esta asignación.')
+    limite = articulo.evento.fechas_limite.filter(etapa=FechaLimite.Etapa.REVISION).first()
+    if limite is None or timezone.now() >= limite.fecha:
+        raise ValidationError('El plazo para responder la asignación ya terminó.')
+    aceptar = datos['respuesta'] == 'aceptar'
+    asignacion.estado = AsignacionRevision.Estado.ACEPTADA if aceptar else AsignacionRevision.Estado.RECHAZADA
+    asignacion.motivo_rechazo = '' if aceptar else datos['motivo'].strip()
+    asignacion.respondido = timezone.now()
+    asignacion.save(update_fields=['estado', 'motivo_rechazo', 'respondido'])
     return asignacion
 
 
@@ -198,7 +222,7 @@ def registrar_aval_correccion(request, articulo, datos):
     asignacion = validar_revisor(request, articulo)
     if not request.user.activo or not articulo.evento.activo:
         raise PermissionDenied('El revisor y la conferencia deben estar activos.')
-    if articulo.asignaciones_revision.count() != 3:
+    if articulo.asignaciones_revision.exclude(estado=AsignacionRevision.Estado.RECHAZADA).count() != 3:
         raise ValidationError('El articulo debe tener exactamente tres revisores asignados.')
     if articulo.estado not in (
         Articulo.Estado.ACEPTADO, Articulo.Estado.CORRECCION_AVALADA,
@@ -416,7 +440,7 @@ def graficos_conferencia(evento):
             dia += timedelta(days=1)
 
     asignaciones = (
-        AsignacionRevision.objects.filter(articulo__in=articulos)
+        AsignacionRevision.objects.filter(articulo__in=articulos).exclude(estado=AsignacionRevision.Estado.RECHAZADA)
         .values('revisor', 'revisor__nombres', 'revisor__apellidos')
         .annotate(asignadas=Count('pk'), completadas=Count('revision'))
         .order_by('revisor__nombres', 'revisor__apellidos')

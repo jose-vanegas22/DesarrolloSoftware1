@@ -23,8 +23,9 @@ from .serializers import (
     RevisionSerializer,
     AvalCorreccionSerializer,
     DecisionVersionFinalSerializer,
+    RespuestaAsignacionSerializer,
 )
-from .services import correccion_vigente, decidir_version_final, entregar_version_corregida, entregar_version_final, enviar_correo_asignacion, graficos_conferencia, historial_evaluaciones, registrar_aval_correccion, registrar_revision, resumen_autor
+from .services import correccion_vigente, decidir_version_final, entregar_version_corregida, entregar_version_final, enviar_correo_asignacion, graficos_conferencia, historial_evaluaciones, registrar_aval_correccion, registrar_revision, responder_asignacion, resumen_autor
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -141,6 +142,21 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
         serializer.is_valid(raise_exception=True)
         decision = decidir_version_final(request, articulo, serializer.validated_data)
         return Response(DecisionVersionFinalSerializer(decision).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(
+        summary='Aceptar o rechazar la asignacion de revision',
+        description='HU-74. Solo el revisor asignado, con rol de comite, antes de la fecha limite de revision. '
+                    'Se responde una sola vez; al rechazar el motivo es obligatorio y el comite puede asignar a otro revisor.',
+        request=RespuestaAsignacionSerializer,
+        responses={200: AsignacionRevisionSerializer},
+    )
+    @action(detail=True, methods=['post'], url_path='asignacion', serializer_class=RespuestaAsignacionSerializer)
+    def responder_asignacion(self, request, pk=None):
+        articulo = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        asignacion = responder_asignacion(request, articulo, serializer.validated_data)
+        return Response(AsignacionRevisionSerializer(asignacion).data)
 
     @extend_schema(
         summary='Consultar avales de la correccion vigente',
@@ -392,7 +408,9 @@ class ArticuloViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Ret
                 }
                 ids = {revisor.id for revisor in revisores}
                 try:
-                    articulo.asignaciones_revision.exclude(revisor_id__in=ids).delete()
+                    # Las rechazadas se conservan para que el comite vea quien rechazo y por que (HU-74)
+                    articulo.asignaciones_revision.exclude(revisor_id__in=ids).exclude(
+                        estado=AsignacionRevision.Estado.RECHAZADA).delete()
                 except ProtectedError:
                     raise ValidationError({'detail': 'No se puede quitar un revisor que ya evaluo el articulo.'})
                 nuevas = []

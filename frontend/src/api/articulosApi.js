@@ -30,6 +30,7 @@ export const reemplazarPdfArticulo = (id, formData) => {
 export const getRevisores = (id) => api.get(`/articulos/${id}/revisores/`);
 
 
+export const responderAsignacion = (id, datos) => api.post(`/articulos/${id}/asignacion/`, datos); // HU-74: aceptar o rechazar
 export const asignarRevisores = (id, revisores) => api.post(`/articulos/${id}/revisores/`, { revisores });
 
 export const registrarAvalCorreccion = (id, datos) => api.post(`/articulos/${id}/aval-correccion/`, datos); // HU-62: el revisor avala o no la version corregida
