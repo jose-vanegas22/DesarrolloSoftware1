@@ -24,6 +24,15 @@ class MoverPonenciaSerializer(serializers.Serializer):
     sesion = serializers.PrimaryKeyRelatedField(queryset=Sesion.objects.all())
 
 
+class GuardarAsignacionPropuestaSerializer(serializers.Serializer):
+    articulo = serializers.PrimaryKeyRelatedField(queryset=Articulo.objects.filter(activo=True))
+    sesion = serializers.PrimaryKeyRelatedField(queryset=Sesion.objects.all())
+
+
+class GuardarPropuestaSerializer(serializers.Serializer):
+    asignaciones = GuardarAsignacionPropuestaSerializer(many=True)
+
+
 
 class ArticuloPorAsignarSerializer(serializers.ModelSerializer):
     linea_tematica_nombre = serializers.CharField(source='get_linea_tematica_display', read_only=True)

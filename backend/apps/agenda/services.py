@@ -23,6 +23,99 @@ def autor_ocupado(articulo, fecha, inicio, fin, excluir_sesion=None):
     return cruces.exists()
 
 
+def correos_articulo(articulo):
+    return {articulo.autor_responsable.correo, *articulo.autores.values_list('correo', flat=True)}
+
+
+# HU-49: calcula una propuesta sin guardar. Recorre sesiones de la misma linea y asigna el primer bloque libre de 45 min.
+def calcular_propuesta(evento):
+    articulos = list(
+        Articulo.objects.filter(
+            evento=evento, activo=True, estado=Articulo.Estado.ACEPTADO, ponencia__isnull=True,
+        ).select_related('autor_responsable').prefetch_related('autores').order_by('creado', 'id')
+    )
+    sesiones = list(
+        Sesion.objects.filter(evento=evento).select_related('sala')
+        .prefetch_related('ponencias__articulo__autores', 'ponencias__articulo__autor_responsable')
+        .order_by('fecha', 'hora_inicio', 'sala__nombre', 'id')
+    )
+
+    # Horas de inicio ya ocupadas por sesion (incluye ponencias ya guardadas).
+    ocupados_sesion = {sesion.id: {p.hora_inicio for p in sesion.ponencias.all()} for sesion in sesiones}
+    # Ocupaciones por autor para evitar cruces entre sesiones (incluye ponencias ya guardadas y las propuestas).
+    ocupados_autor = {}
+    for sesion in sesiones:
+        for ponencia in sesion.ponencias.all():
+            for correo in correos_articulo(ponencia.articulo):
+                ocupados_autor.setdefault(correo, []).append((sesion.fecha, ponencia.hora_inicio, ponencia.hora_fin))
+
+    asignaciones = []
+    no_asignados = []
+
+    for articulo in articulos:
+        asignada = False
+        sesiones_linea = [sesion for sesion in sesiones if sesion.linea_tematica == articulo.linea_tematica]
+        if not sesiones_linea:
+            no_asignados.append({
+                'articulo': articulo,
+                'motivo': 'No hay sesiones de su linea tematica en la conferencia.',
+            })
+            continue
+
+        motivo = 'No hay cupo disponible en las sesiones de su linea tematica.'
+        correos = correos_articulo(articulo)
+        for sesion in sesiones_linea:
+            inicio = datetime.combine(sesion.fecha, sesion.hora_inicio)
+            fin_sesion = datetime.combine(sesion.fecha, sesion.hora_fin)
+            while inicio + timedelta(minutes=DURACION_PONENCIA) <= fin_sesion:
+                fin = inicio + timedelta(minutes=DURACION_PONENCIA)
+                hora_inicio = inicio.time()
+                hora_fin = fin.time()
+                if hora_inicio not in ocupados_sesion[sesion.id]:
+                    conflicto = any(
+                        fecha == sesion.fecha and hora_inicio < fin_ocupada and hora_fin > inicio_ocupada
+                        for correo in correos
+                        for fecha, inicio_ocupada, fin_ocupada in ocupados_autor.get(correo, [])
+                    )
+                    if conflicto:
+                        motivo = 'Un autor del articulo ya tiene una ponencia en ese horario.'
+                    else:
+                        ocupados_sesion[sesion.id].add(hora_inicio)
+                        for correo in correos:
+                            ocupados_autor.setdefault(correo, []).append((sesion.fecha, hora_inicio, hora_fin))
+                        asignaciones.append({
+                            'articulo': articulo,
+                            'sesion': sesion,
+                            'hora_inicio': hora_inicio,
+                            'hora_fin': hora_fin,
+                        })
+                        asignada = True
+                        break
+                inicio = fin
+            if asignada:
+                break
+
+        if not asignada:
+            no_asignados.append({'articulo': articulo, 'motivo': motivo})
+
+    return {'asignaciones': asignaciones, 'no_asignados': no_asignados}
+
+
+# HU-49: guarda una propuesta aceptada. Revalida cada asignacion con las mismas reglas antes de crear la ponencia.
+@transaction.atomic
+def guardar_propuesta(evento, asignaciones):
+    creadas = []
+    for item in asignaciones:
+        sesion = item['sesion']
+        articulo = item['articulo']
+        if sesion.evento_id != evento.id:
+            raise ValidationError({'sesion': f'La sesion {sesion.id} no pertenece a esta conferencia.'})
+        if articulo.evento_id != evento.id:
+            raise ValidationError({'articulo': f'El articulo {articulo.id} no pertenece a esta conferencia.'})
+        creadas.append(asignar_ponencia(sesion, articulo))
+    return creadas
+
+
 # HU-23: ubica el articulo en el primer espacio libre de 45 minutos de la sesion.
 @transaction.atomic
 def asignar_ponencia(sesion, articulo):
