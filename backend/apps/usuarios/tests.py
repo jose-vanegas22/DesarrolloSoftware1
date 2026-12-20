@@ -126,6 +126,30 @@ class AccesoIntegracionTests(APITestCase):
         respuesta = self.login(self.multirrol)
         self.assertSesionValida(respuesta, self.multirrol, None, ['autor', 'comite'])
 
+    # HU-94: al cambiar de rol, el refresh anterior deja de servir
+    def test_cambiar_de_rol_invalida_el_refresh_anterior(self):
+        sesion = self.login(self.multirrol).data
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {sesion['access']}")
+
+        respuesta = self.client.post(self.ROL_URL, {'rol': 'comite', 'refresh': sesion['refresh']}, format='json')
+
+        self.assertSesionValida(respuesta, self.multirrol, 'comite', ['autor', 'comite'])
+        viejo = self.client.post('/api/token/refresh/', {'refresh': sesion['refresh']}, format='json')
+        self.assertEqual(viejo.status_code, status.HTTP_401_UNAUTHORIZED)
+        nuevo = self.client.post('/api/token/refresh/', {'refresh': respuesta.data['refresh']}, format='json')
+        self.assertEqual(nuevo.status_code, status.HTTP_200_OK)
+
+    def test_no_invalida_el_refresh_de_otro_usuario(self):
+        ajeno = self.login(self.autor).data['refresh']
+        sesion = self.login(self.multirrol).data
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {sesion['access']}")
+
+        respuesta = self.client.post(self.ROL_URL, {'rol': 'comite', 'refresh': ajeno}, format='json')
+
+        self.assertEqual(respuesta.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(self.client.post('/api/token/refresh/', {'refresh': ajeno}, format='json').status_code,
+                         status.HTTP_200_OK)
+
     def test_captcha_invalido_rechaza_login_sin_alterar_intentos(self):
         self.autor.intentos_fallidos = 2
         self.autor.save(update_fields=['intentos_fallidos'])

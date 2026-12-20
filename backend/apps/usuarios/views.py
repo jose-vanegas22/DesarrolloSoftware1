@@ -175,13 +175,17 @@ class UsuarioViewSet(viewsets.ModelViewSet):
     @extend_schema(
         summary='Seleccionar rol activo',
         description='Recibe uno de los roles del usuario y devuelve tokens nuevos con ese rol activo. '
-                    'Los permisos de la sesión dependen del rol activo.',
+                    'Los permisos de la sesión dependen del rol activo. Si se envía el refresh de la sesión '
+                    'anterior (HU-94, cambiar de rol), se invalida para que no se pueda seguir usando.',
         responses={200: SesionSerializer},
     )
     @action(detail=False, methods=['post'], url_path='seleccionar-rol', permission_classes=[IsAuthenticated])
     def seleccionar_rol(self, request):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        anterior = serializer.validated_data.get('refresh')
+        if anterior:
+            anterior.blacklist()  # El token del rol anterior deja de servir para pedir accesos nuevos
         refresh = RefreshToken.for_user(request.user)
         refresh['rol_activo'] = serializer.validated_data['rol']
         return Response({

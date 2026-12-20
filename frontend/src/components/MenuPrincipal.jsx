@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router";
-import { cerrarSesion, obtenerRolActivo } from "../api/authApi";
+import { cerrarSesion, obtenerRoles, obtenerRolActivo } from "../api/authApi";
 import "./MenuPrincipal.css";
-import { CalendarDays, ClipboardCheck, DoorOpen, FileText, House, LogOut, Menu, PanelLeftClose, PanelLeftOpen, UserRound, Users, X } from "lucide-react";
+import { ArrowLeftRight, CalendarDays, ClipboardCheck, DoorOpen, FileText, House, LogOut, Menu, PanelLeftClose, PanelLeftOpen, UserRound, Users, X } from "lucide-react";
 
 
 // Indica que opciones puede ver cada rol, y el texto que se muestra en el menu
@@ -27,6 +27,7 @@ export default function MenuPrincipal() {
   const [colapsado, setColapsado] = useState(false);
   const navigate = useNavigate();
   const rolActivo = obtenerRolActivo();
+  const variosRoles = obtenerRoles().length > 1;
   const opciones = OPCIONES.filter((opcion) => opcion.roles.includes(rolActivo)); // Deja unicamente las opciones del rol activo, para que no se muestren opciones que no puede ver el usuario
 
   const handleCerrarSesion = async () => {
@@ -58,13 +59,29 @@ export default function MenuPrincipal() {
 
           <nav className="menu-opciones" aria-label="Menú principal">
             {opciones.map((opcion) => (
-                // Crea cada enlace y marca automaticamente la opcion abierta
+              // Crea cada enlace y marca automaticamente la opcion abierta
               <NavLink key={opcion.ruta} to={opcion.ruta} aria-label={opcion.texto} title={opcion.texto} onClick={() => setAbierto(false)}>
                 <opcion.icono size={18} aria-hidden="true" />
                 <span className="menu-texto">{opcion.texto}</span>
               </NavLink>
             ))}
           </nav>
+
+          {variosRoles && (
+            <button
+              className="boton boton-secundario menu-cerrar-sesion"
+              type="button"
+              aria-label="Cambiar de rol"
+              title="Cambiar de rol"
+              onClick={() => {
+                setAbierto(false);
+                navigate("/seleccionar-rol");
+              }}
+            >
+              <ArrowLeftRight size={18} aria-hidden="true" />
+              <span className="menu-texto">Cambiar de rol</span>
+            </button>
+          )}
 
           <button className="boton boton-secundario menu-cerrar-sesion" type="button" aria-label="Cerrar sesión" title="Cerrar sesión" onClick={handleCerrarSesion}>
             <LogOut size={18} aria-hidden="true" />
