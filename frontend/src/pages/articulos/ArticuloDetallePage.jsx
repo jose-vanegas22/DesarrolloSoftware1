@@ -311,7 +311,9 @@ export default function ArticuloDetallePage() {
             />
           )}
 
-          {esComite && hayAvales && (
+          {/* HU-62: solo los revisores asignados avalan. Ya evaluaron el articulo, porque sin las tres
+              evaluaciones no hay aceptacion ni version corregida */}
+          {esComite && hayAvales && articulo.evaluacion?.revision && (
             <FormularioAvalCorreccion
               key={`aval-${articulo.id}-${articulo.version_corregida_vigente}`}
               articuloId={articulo.id}
