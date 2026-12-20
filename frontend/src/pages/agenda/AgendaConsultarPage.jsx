@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
-import { despublicarAgenda, getAgenda, getArticulosPorAsignar, publicarAgenda } from "../../api/agendaApi";
+import { despublicarAgenda, generarPropuestaAgenda, getAgenda, getArticulosPorAsignar, guardarPropuestaAgenda, publicarAgenda } from "../../api/agendaApi";
 import { obtenerRolActivo } from "../../api/authApi";
 import { getSalas } from "../../api/salasApi";
 import CampoFormulario from "../../components/CampoFormulario";
@@ -14,7 +14,16 @@ const FILTROS_INICIALES = { fecha: "", sala: "", linea_tematica: "" };
 const formatearDia = (fecha) =>
   new Date(`${fecha}T00:00:00`).toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" });
 
-
+// Lee el mensaje de error del backend: detail, o los mensajes de validación
+const textoError = (err, porDefecto) => {
+  const datos = err.response?.data;
+  if (datos?.detail) return datos.detail;
+  if (datos && typeof datos === "object") {
+    const mensajes = Object.values(datos).flat().filter((m) => typeof m === "string");
+    if (mensajes.length > 0) return mensajes.join(" ");
+  }
+  return porDefecto;
+};
 
 export default function AgendaConsultaPage() {
   const { id } = useParams();
@@ -29,6 +38,8 @@ export default function AgendaConsultaPage() {
   const [pendientes, setPendientes] = useState(null); // Aprobados sin sesion que se advierten antes de publicar
   const [enviando, setEnviando] = useState(false);
   const [sesionAbiertaId, setSesionAbiertaId] = useState(null);
+  const [propuesta, setPropuesta] = useState(null); // Propuesta calculada que aun no se guarda
+  const [generando, setGenerando] = useState(false);
 
 
   useEffect(() => {
@@ -89,6 +100,40 @@ export default function AgendaConsultaPage() {
   const handleDespublicar = () =>
     ejecutar(() => despublicarAgenda(id), "La agenda quedó sin publicar. Los autores ya no pueden verla.");
 
+  const handleGenerar = async () => {
+    setMensaje("");
+    setErrorAccion("");
+    setPropuesta(null);
+    setGenerando(true);
+    setEnviando(true);
+    try {
+      const { data } = await generarPropuestaAgenda(id);
+      setPropuesta(data);
+    } catch (err) {
+      setErrorAccion(textoError(err, "No se pudo generar la propuesta."));
+    } finally {
+      setGenerando(false);
+      setEnviando(false);
+    }
+  };
+
+  const handleAceptarPropuesta = async () => {
+    setMensaje("");
+    setErrorAccion("");
+    setEnviando(true);
+    try {
+      const { data } = await guardarPropuestaAgenda(id, propuesta.asignaciones);
+      setMensaje(data.guardadas === 1 ? "Se guardó 1 ponencia en la agenda." : `Se guardaron ${data.guardadas} ponencias en la agenda.`);
+      setVersion(version + 1);
+    } catch (err) {
+      // El backend no guarda nada si algo dejó de ser válido, así que se pide generar de nuevo
+      setErrorAccion(textoError(err, "No se pudo guardar la propuesta.") + " Genera la propuesta de nuevo.");
+    } finally {
+      setPropuesta(null);
+      setEnviando(false);
+    }
+  };
+
   const hayFiltros = Object.values(filtros).some(Boolean);
 
   const sesionAbierta = agenda?.sesiones.find((sesion) => sesion.id === sesionAbiertaId);
@@ -105,6 +150,11 @@ export default function AgendaConsultaPage() {
             <span className="conferencias-etiqueta">
               {agenda.conferencia.agenda_publicada ? "Publicada" : "Sin publicar"}
             </span>
+            {esGestor && (
+              <button className="boton boton-secundario" type="button" disabled={enviando} onClick={handleGenerar}>
+                {generando ? "Generando..." : "Generar propuesta"}
+              </button>
+            )}
             {esGestor && (agenda.conferencia.agenda_publicada ? (
               <button className="boton boton-secundario" type="button" disabled={enviando} onClick={handleDespublicar}>
                 Despublicar
@@ -140,6 +190,58 @@ export default function AgendaConsultaPage() {
           </div>
         </div>
       )}    
+
+      {propuesta && (
+        <div className="agenda-confirmacion agenda-propuesta">
+          <h2>Propuesta de agenda</h2>
+          <p>Revisa la propuesta. No se guarda nada hasta que la aceptes.</p>
+
+          {propuesta.asignaciones.length === 0 ? (
+            <p>No hay artículos que se puedan asignar.</p>
+          ) : (
+            <ul className="agenda-propuesta-lista">
+              {propuesta.asignaciones.map((a) => (
+                <li key={a.articulo}>
+                  <strong>{a.titulo}</strong>
+                  <span>{a.linea_tematica_nombre}</span>
+                  <span>
+                    {formatearDia(a.fecha)} · {a.hora_inicio.slice(0, 5)} a {a.hora_fin.slice(0, 5)} · {a.sala_nombre}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {propuesta.no_asignados.length > 0 && (
+            <div>
+              <h3>Sin asignar ({propuesta.no_asignados.length})</h3>
+              <ul className="agenda-propuesta-lista">
+                {propuesta.no_asignados.map((n) => (
+                  <li key={n.articulo}>
+                    <strong>{n.titulo}</strong>
+                    <span>{n.motivo}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="conferencia-modal-acciones">
+            <button className="boton boton-secundario" type="button" disabled={enviando} onClick={() => setPropuesta(null)}>
+              Descartar
+            </button>
+            <button
+              className="boton boton-principal"
+              type="button"
+              disabled={enviando || propuesta.asignaciones.length === 0}
+              onClick={handleAceptarPropuesta}
+            >
+              Aceptar propuesta
+            </button>
+          </div>
+        </div>
+      )}
+
       {!agenda && !error && <p>Cargando agenda...</p>}
 
       {agenda && (
@@ -216,7 +318,7 @@ export default function AgendaConsultaPage() {
           )}
         </>
       )}
-    {sesionAbierta && <AgendaSesionModal sesion={sesionAbierta} onCerrar={() => setSesionAbiertaId(null)} />}
+      {sesionAbierta && <AgendaSesionModal sesion={sesionAbierta} onCerrar={() => setSesionAbiertaId(null)} />}
     </section>
   );
 }
